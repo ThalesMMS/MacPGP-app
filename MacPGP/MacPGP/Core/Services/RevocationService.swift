@@ -314,11 +314,11 @@ final class RevocationService {
         }
 
         do {
-            return try key.rawKey.exportRevocation(
-                hash: "SHA256",
+            return try RNPKeyMaterialOperations.exportRevocation(
+                for: key,
                 reasonCode: reason.rnpCode,
                 reason: reason.description,
-                passphraseForKey: { _ in passphrase }
+                passphrase: passphrase
             )
         } catch {
             throw OperationError.from(error)
@@ -330,18 +330,7 @@ final class RevocationService {
         certificate: Data
     ) throws -> PGPKeyModel {
         do {
-            let updatedKey = try key.rawKey.applyRevocation(certificate)
-            guard updatedKey.isRevoked else {
-                throw OperationError.unknownError(message: "Revocation certificate did not revoke the key")
-            }
-
-            return PGPKeyModel(
-                from: updatedKey,
-                isVerified: key.isVerified,
-                verificationDate: key.verificationDate,
-                verificationMethod: key.verificationMethod,
-                trustLevel: key.trustLevel
-            )
+            return try RNPKeyMaterialOperations.applyRevocation(to: key, certificate: certificate)
         } catch {
             throw OperationError.from(error)
         }

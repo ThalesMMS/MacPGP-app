@@ -14,14 +14,14 @@
 #
 # Usage:
 #   scripts/check-archive-entitlements.sh --archive /path/to/MacPGP.xcarchive
-#   scripts/check-archive-entitlements.sh --source       # check source .entitlements (CI)
+#   scripts/check-archive-entitlements.sh --source       # check source .entitlements
 #   scripts/check-archive-entitlements.sh --plist-dir /path/to/dir   # <Target>.plist each
 #   [--manifest scripts/entitlements-manifest.json]
 #
 # --archive is authoritative for release (inspects the signed bundle). --source
 # validates the checked-in .entitlements files against the manifest so source
-# drift (e.g. an unexpected App Group on a sandbox-only extension) is caught in
-# CI without a signed archive.
+# drift (e.g. an unexpected App Group on a sandbox-only extension) is caught
+# without a signed archive.
 
 set -uo pipefail
 

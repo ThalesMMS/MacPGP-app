@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fails when the documented shipping-extension list diverges from the release
 # target configuration. This prevents the kind of contradiction described in
-# issue #124, where ShareExtension was embedded and CI-enforced but listed under
-# "Postponed to Future Release" in docs/V1_SCOPE.md.
+# issue #124, where ShareExtension was embedded and guardrail-enforced but listed
+# under "Postponed to Future Release" in docs/V1_SCOPE.md.
 #
 # Source of truth comparison:
 #   - Release target config: the "Embed Foundation Extensions" build phase in

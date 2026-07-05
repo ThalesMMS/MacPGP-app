@@ -9,10 +9,12 @@ final class KeyringViewModel {
     var filterType: KeyFilterType = .all
     var showingDeleteConfirmation = false
     var keyToDelete: PGPKeyModel?
+    var alertTitle: String = String(localized: "common.error", defaultValue: "Error", comment: "Generic error alert title")
     var alertMessage: String?
     var showingAlert = false
 
     private let keyringService: KeyringService
+    private var cleanupRetryKey: PGPKeyModel?
 
     init(keyringService: KeyringService) {
         self.keyringService = keyringService
@@ -59,13 +61,62 @@ final class KeyringViewModel {
         guard let key = keyToDelete else { return }
 
         do {
-            try keyringService.deleteKey(key)
+            let result = try keyringService.deleteKey(key)
+            presentCleanupWarningIfNeeded(result, retryKey: key)
         } catch {
-            alertMessage = "Failed to delete key: \(error.localizedDescription)"
-            showingAlert = true
+            presentError("Failed to delete key: \(error.localizedDescription)")
         }
 
         keyToDelete = nil
+    }
+
+    var canRetryCleanup: Bool {
+        cleanupRetryKey != nil
+    }
+
+    func retryDeletedKeyCleanup() {
+        guard let key = cleanupRetryKey else { return }
+
+        let result = keyringService.cleanupDeletedKeyArtifacts(for: key)
+        if result.cleanupFailures.isEmpty {
+            cleanupRetryKey = nil
+            alertTitle = String(localized: "keyring.cleanup_complete_title", defaultValue: "Cleanup Complete", comment: "Title after retrying deleted-key cleanup")
+            alertMessage = String(localized: "keyring.cleanup_complete_message", defaultValue: "Cleanup completed.", comment: "Message after retrying deleted-key cleanup")
+            showingAlert = true
+        } else {
+            presentCleanupWarningIfNeeded(result, retryKey: key)
+        }
+    }
+
+    func dismissAlert() {
+        cleanupRetryKey = nil
+        showingAlert = false
+    }
+
+    func presentError(_ message: String) {
+        cleanupRetryKey = nil
+        alertTitle = String(localized: "common.error", defaultValue: "Error", comment: "Generic error alert title")
+        alertMessage = message
+        showingAlert = true
+    }
+
+    func presentSuccess(_ message: String) {
+        cleanupRetryKey = nil
+        alertTitle = String(localized: "common.success", defaultValue: "Success", comment: "Generic success alert title")
+        alertMessage = message
+        showingAlert = true
+    }
+
+    private func presentCleanupWarningIfNeeded(_ result: KeyDeletionResult, retryKey: PGPKeyModel) {
+        guard let warning = result.userFacingWarning else {
+            cleanupRetryKey = nil
+            return
+        }
+
+        cleanupRetryKey = retryKey
+        alertTitle = String(localized: "keyring.cleanup_warning_title", defaultValue: "Cleanup Warning", comment: "Title for non-fatal deleted-key cleanup warning")
+        alertMessage = warning
+        showingAlert = true
     }
 
     func exportKey(_ key: PGPKeyModel, includeSecret: Bool) throws -> Data {

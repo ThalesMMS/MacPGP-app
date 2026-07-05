@@ -132,17 +132,10 @@ final class KeyExpirationService {
             throw OperationError.passphraseRequired
         }
 
-        let updatedKey = try key.rawKey.setExpiration(
-            newExpirationDate,
-            passphraseForKey: { _ in passphrase }
-        )
-
-        return PGPKeyModel(
-            from: updatedKey,
-            isVerified: key.isVerified,
-            verificationDate: key.verificationDate,
-            verificationMethod: key.verificationMethod,
-            trustLevel: key.trustLevel
+        return try RNPKeyMaterialOperations.extendExpiration(
+            for: key,
+            newExpirationDate: newExpirationDate,
+            passphrase: passphrase
         )
     }
 

@@ -27,47 +27,8 @@ final class DecryptViewModel: SensitiveSessionState {
     private var pendingDecryptFromClipboard: Bool = false
     private var pendingClipboardInput: String?
 
-    enum DecryptInput {
-        case text(String)
-        case files([URL])
-    }
-
-    func currentInput() -> DecryptInput? {
-        switch sessionState.decryptInputMode {
-        case .text:
-            let trimmed = sessionState.decryptInputText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : .text(trimmed)
-        case .file:
-            return sessionState.decryptSelectedFiles.isEmpty ? nil : .files(sessionState.decryptSelectedFiles)
-        }
-    }
-
-    func applyAutoDetection(to input: DecryptInput) {
-        switch input {
-        case .text(let text):
-            // Minimal heuristic: treat PGP armor as text; otherwise leave as-is.
-            // (Binary PGP from clipboard isn't supported by NSPasteboard string anyway.)
-            if text.contains("-----BEGIN PGP") {
-                sessionState.decryptInputMode = .text
-            }
-        case .files:
-            sessionState.decryptInputMode = .file
-        }
-    }
-
-    var canDecryptFromClipboard: Bool {
-        guard let clipboardText = NSPasteboard.general.string(forType: .string) else {
-            return false
-        }
-
-        return sessionState.decryptInputMode == .text &&
-        !keyringService.secretKeys().isEmpty &&
-        (sessionState.decryptAutoDetectKey || sessionState.decryptSelectedKey != nil) &&
-        !clipboardText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private let keyringService: KeyringService
-    private let sessionState: SessionStateManager
+    let keyringService: KeyringService
+    let sessionState: SessionStateManager
     private let notificationService: NotificationService
 
     private var decryptionService: EncryptionService {
@@ -82,27 +43,6 @@ final class DecryptViewModel: SensitiveSessionState {
         self.keyringService = keyringService
         self.sessionState = sessionState
         self.notificationService = notificationService
-    }
-
-    func pasteFromClipboard() {
-        if let string = NSPasteboard.general.string(forType: .string) {
-            sessionState.decryptInputText = string
-        }
-    }
-
-    func copyOutputToClipboard() {
-        NSPasteboard.general.clearContents()
-        let content: String
-        if !sessionState.decryptOutputFiles.isEmpty {
-            content = sessionState.decryptOutputFiles.map(\.path).joined(separator: "\n")
-        } else {
-            content = sessionState.decryptOutputText
-        }
-        NSPasteboard.general.setString(content, forType: .string)
-    }
-
-    func revealOutputFilesInFinder() {
-        NSWorkspace.shared.activateFileViewerSelecting(sessionState.decryptOutputFiles)
     }
 
     func decryptFromClipboard() {
@@ -138,26 +78,22 @@ final class DecryptViewModel: SensitiveSessionState {
         }
 
         if let keyToUnlock = passphrasePromptKey {
-            if let cached = PassphraseCache.shared.passphrase(for: keyToUnlock) {
+            if let cached = PassphraseLookup.cachedPassphrase(for: keyToUnlock) {
                 passphrase = cached
                 showingPassphrasePrompt = false
                 didSubmitPassphrase()
                 return
             }
 
-            DispatchQueue.global(qos: .userInitiated).async {
-                let stored = try? KeychainManager.shared.retrievePassphrase(for: keyToUnlock)
+            PassphraseLookup.retrieveStoredPassphrase(for: keyToUnlock) { [weak self] stored in
+                guard let self, self.passphraseRequestID == requestID else { return }
 
-                Task { @MainActor in
-                    guard self.passphraseRequestID == requestID else { return }
-
-                    if let stored {
-                        self.passphrase = stored
-                        self.showingPassphrasePrompt = false
-                        self.didSubmitPassphrase()
-                    } else {
-                        self.showingPassphrasePrompt = true
-                    }
+                if let stored {
+                    self.passphrase = stored
+                    self.showingPassphrasePrompt = false
+                    self.didSubmitPassphrase()
+                } else {
+                    self.showingPassphrasePrompt = true
                 }
             }
         } else {
@@ -270,12 +206,7 @@ final class DecryptViewModel: SensitiveSessionState {
         cancelDecryption()
         pendingClipboardInput = nil
         let runID = UUID()
-        decryptionRunID = runID
-        isProcessing = true
-        alert = nil
-        sessionState.decryptionProgress = 0.0
-        sessionState.decryptOutputText = ""
-        sessionState.decryptOutputFiles = []
+        beginDecryptionRun(runID)
 
         let passphrase = self.passphrase
         let shouldAutoDetectKey = sessionState.decryptAutoDetectKey
@@ -284,14 +215,7 @@ final class DecryptViewModel: SensitiveSessionState {
         decryptionTask = Task {
             guard await MainActor.run(body: { decryptionRunID == runID }) else { return }
 
-            defer {
-                Task { @MainActor in
-                    guard decryptionRunID == runID else { return }
-                    isProcessing = false
-                    decryptionTask = nil
-                    decryptionRunID = nil
-                }
-            }
+            defer { Task { @MainActor in self.finishDecryptionRun(runID) } }
 
             do {
                 let decrypted: String
@@ -387,14 +311,9 @@ final class DecryptViewModel: SensitiveSessionState {
 
         cancelDecryption()
         let runID = UUID()
-        decryptionRunID = runID
         let gate = FileCommitGate()
+        beginDecryptionRun(runID)
         fileCommitGate = gate
-        isProcessing = true
-        alert = nil
-        sessionState.decryptionProgress = 0.0
-        sessionState.decryptOutputText = ""
-        sessionState.decryptOutputFiles = []
 
         let passphrase = self.passphrase
         let shouldAutoDetectKey = sessionState.decryptAutoDetectKey
@@ -403,14 +322,7 @@ final class DecryptViewModel: SensitiveSessionState {
         decryptionTask = Task {
             guard await MainActor.run(body: { decryptionRunID == runID }) else { return }
 
-            defer {
-                Task { @MainActor in
-                    guard decryptionRunID == runID else { return }
-                    isProcessing = false
-                    decryptionTask = nil
-                    decryptionRunID = nil
-                }
-            }
+            defer { Task { @MainActor in self.finishDecryptionRun(runID) } }
 
             var produced: [URL] = []
             do {
@@ -428,13 +340,11 @@ final class DecryptViewModel: SensitiveSessionState {
                             passphrase: passphrase,
                             outputURL: outputLocation,
                             commitGate: gate,
-                            progressCallback: { [weak self] fileProgress in
-                                Task { @MainActor [weak self] in
-                                    guard let self else { return }
-                                    guard self.decryptionRunID == runID else { return }
-                                    self.sessionState.decryptionProgress = min(1.0, fileBase + fileProgress * progressPerFile)
-                                }
-                            }
+                            progressCallback: fileProgressCallback(
+                                runID: runID,
+                                fileBase: fileBase,
+                                progressPerFile: progressPerFile
+                            )
                         )
                         outputURL = url
                         decryptedKey = key
@@ -452,13 +362,11 @@ final class DecryptViewModel: SensitiveSessionState {
                             passphrase: passphrase,
                             outputURL: outputLocation,
                             commitGate: gate,
-                            progressCallback: { [weak self] fileProgress in
-                                Task { @MainActor [weak self] in
-                                    guard let self else { return }
-                                    guard self.decryptionRunID == runID else { return }
-                                    self.sessionState.decryptionProgress = min(1.0, fileBase + fileProgress * progressPerFile)
-                                }
-                            }
+                            progressCallback: fileProgressCallback(
+                                runID: runID,
+                                fileBase: fileBase,
+                                progressPerFile: progressPerFile
+                            )
                         )
                         decryptedKey = key
                     }
@@ -482,52 +390,62 @@ final class DecryptViewModel: SensitiveSessionState {
                     self.passphrase = ""
                 }
             } catch is CancellationError {
-                let shouldCleanUp = await MainActor.run(body: { decryptionRunID == runID })
-                if shouldCleanUp {
-                    CryptoPartialOutputCleanup.removeFiles(produced)
-                }
-                await MainActor.run {
-                    guard decryptionRunID == runID else { return }
-                    sessionState.decryptOutputFiles = []
-                }
+                await cleanupProducedFiles(produced, runID: runID)
             } catch is SecureScopedFileAccess.CommitCancelledError {
-                // Cancelled/locked before commit: no plaintext was promoted.
-                let shouldCleanUp = await MainActor.run(body: { decryptionRunID == runID })
-                if shouldCleanUp {
-                    CryptoPartialOutputCleanup.removeFiles(produced)
-                }
-                await MainActor.run {
-                    guard decryptionRunID == runID else { return }
-                    sessionState.decryptOutputFiles = []
-                }
+                await cleanupProducedFiles(produced, runID: runID)
             } catch {
-                let shouldCleanUp = await MainActor.run(body: { decryptionRunID == runID })
-                if shouldCleanUp {
-                    CryptoPartialOutputCleanup.removeFiles(produced)
-                }
+                await cleanupProducedFiles(produced, runID: runID)
                 await MainActor.run {
                     guard decryptionRunID == runID else { return }
-                    sessionState.decryptOutputFiles = []
                     showAlert(CryptoUserFacingError.from(error))
                 }
             }
         }
     }
 
-    func requestChoosingOutputLocation() {
-        requestOutputFolderPicker = true
-    }
-
-    func didChooseOutputLocation(_ url: URL?) {
-        requestOutputFolderPicker = false
-        if let url {
-            sessionState.decryptOutputLocation = url
-        }
-    }
-
     private func showAlert(_ alert: CryptoUserFacingError) {
         self.alert = alert
         showingAlert = true
+    }
+
+    private func beginDecryptionRun(_ runID: UUID) {
+        decryptionRunID = runID
+        isProcessing = true
+        alert = nil
+        sessionState.decryptionProgress = 0.0
+        sessionState.decryptOutputText = ""
+        sessionState.decryptOutputFiles = []
+    }
+
+    private func finishDecryptionRun(_ runID: UUID) {
+        guard decryptionRunID == runID else { return }
+        isProcessing = false
+        decryptionTask = nil
+        decryptionRunID = nil
+    }
+
+    private func fileProgressCallback(
+        runID: UUID,
+        fileBase: Double,
+        progressPerFile: Double
+    ) -> @Sendable (Double) -> Void {
+        { [weak self] fileProgress in
+            Task { @MainActor [weak self] in
+                guard let self, self.decryptionRunID == runID else { return }
+                self.sessionState.decryptionProgress = min(1.0, fileBase + fileProgress * progressPerFile)
+            }
+        }
+    }
+
+    private func cleanupProducedFiles(_ produced: [URL], runID: UUID) async {
+        let shouldCleanUp = await MainActor.run(body: { decryptionRunID == runID })
+        if shouldCleanUp {
+            CryptoPartialOutputCleanup.removeFiles(produced)
+        }
+        await MainActor.run {
+            guard decryptionRunID == runID else { return }
+            sessionState.decryptOutputFiles = []
+        }
     }
 
     private func cachePassphrase(_ passphrase: String, for key: PGPKeyModel?) {

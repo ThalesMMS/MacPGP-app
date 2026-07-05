@@ -151,16 +151,18 @@ struct KeyringServiceTests {
         }
     }
 
-    @Test("Raw key lookup returns matching RNP key")
-    func testRawKeyLookup() {
+    @Test("Crypto material lookup accepts matching key models")
+    func testCryptoMaterialLookup() throws {
         let service = KeyringService()
+        let keyGen = KeyGenerator()
+        keyGen.keyBitsLength = 2048
+        let testKey = try keyGen.generate(for: "crypto-material@test.local", passphrase: "pass")
+        try service.addKey(testKey)
 
-        if let firstKey = service.keys.first {
-            let rawKey = service.rawKey(for: firstKey)
-
-            #expect(rawKey != nil)
-            #expect(rawKey?.publicKey?.fingerprint.description == firstKey.fingerprint)
-        }
+        let firstKey = try #require(service.keys.first(where: { $0.fingerprint == testKey.fingerprint }))
+        _ = try service.encryptionMaterial(for: [firstKey], signedBy: nil)
+        _ = try service.decryptionMaterial(for: firstKey)
+        #expect(!service.verificationMaterial().isEmpty)
     }
 
     // MARK: - Error Handling Tests

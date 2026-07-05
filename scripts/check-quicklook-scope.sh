@@ -13,7 +13,7 @@
 #      Quick Look decrypts in-preview (negative / metadata-only statements are
 #      allowed; a reintroduced positive claim is not).
 #
-# Run locally or in CI:
+# Run locally or from the pre-push hook:
 #   bash scripts/check-quicklook-scope.sh
 
 set -uo pipefail

@@ -45,11 +45,31 @@ struct ShareViewControllerLifecycleTests {
         #expect(cancel.contains("extensionContext.cancelRequest(withError:"))
     }
 
+    @Test("extension file encryption delegates streaming orchestration to shared code")
+    func extensionFileEncryptionDelegatesStreamingOrchestrationToSharedCode() throws {
+        let source = try extensionServicesSource()
+        let encryptionService = try sourceBlock(named: "final class ExtensionEncryptionService", in: source)
+
+        #expect(encryptionService.contains("FileEncryptionOrchestrator.encryptFile"))
+        #expect(!encryptionService.contains("RNP.encryptFile("))
+        #expect(!encryptionService.contains("replaceItemAt("))
+        #expect(!encryptionService.contains(".part"))
+    }
+
     private func shareViewControllerSource() throws -> String {
         let sourceURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("ShareExtension/ShareViewController.swift")
+
+        return try String(contentsOf: sourceURL, encoding: .utf8)
+    }
+
+    private func extensionServicesSource() throws -> String {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("ShareExtension/ExtensionServices.swift")
 
         return try String(contentsOf: sourceURL, encoding: .utf8)
     }

@@ -66,12 +66,12 @@ struct PreferencesManagerTests {
         #expect(PreferencesManager.shared.defaultKeyAlgorithm == .eddsa)
     }
 
-    @Test("defaultKeyAlgorithm getter returns RSA when no value is stored")
-    func testDefaultKeyAlgorithmGetterReturnRSAWithNoStoredValue() {
+    @Test("defaultKeyAlgorithm getter returns EdDSA when no value is stored")
+    func testDefaultKeyAlgorithmGetterReturnsEdDSAWithNoStoredValue() {
         defer { cleanupAlgorithmKey() }
 
         UserDefaults.standard.removeObject(forKey: TestDefaultsKeys.defaultKeyAlgorithm)
-        #expect(PreferencesManager.shared.defaultKeyAlgorithm == .rsa)
+        #expect(PreferencesManager.shared.defaultKeyAlgorithm == .eddsa)
     }
 
     @Test("defaultKeyAlgorithm setter persists the assigned algorithm")
@@ -96,7 +96,7 @@ struct PreferencesManagerTests {
         #expect(stored == KeyAlgorithm.rsa.rawValue)
     }
 
-    @Test("defaultKeyAlgorithm setter normalizes unsupported algorithms to RSA")
+    @Test("defaultKeyAlgorithm setter normalizes unsupported algorithms to EdDSA")
     func testDefaultKeyAlgorithmSetterNormalizesUnsupportedAlgorithm() {
         defer {
             cleanupAlgorithmKey()
@@ -109,9 +109,9 @@ struct PreferencesManagerTests {
 
         let storedAlgorithm = UserDefaults.standard.string(forKey: TestDefaultsKeys.defaultKeyAlgorithm)
         let storedKeySize = UserDefaults.standard.integer(forKey: TestDefaultsKeys.defaultKeySize)
-        #expect(storedAlgorithm == KeyAlgorithm.rsa.rawValue)
-        #expect(storedKeySize == 2048)
-        #expect(PreferencesManager.shared.defaultKeyAlgorithm == .rsa)
+        #expect(storedAlgorithm == KeyAlgorithm.eddsa.rawValue)
+        #expect(storedKeySize == KeyAlgorithm.eddsa.defaultKeySize)
+        #expect(PreferencesManager.shared.defaultKeyAlgorithm == .eddsa)
     }
 
     // MARK: - defaultKeySize

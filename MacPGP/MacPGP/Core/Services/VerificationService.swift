@@ -7,16 +7,11 @@ import RNPKit
 /// verification payloads back into app-level models (`VerificationResult`) via `KeyringService`.
 ///
 /// Outcomes and signer attribution are derived from librnp's verified-signature
-/// metadata (`RNP.inspect` → `MessageInspection.signatures`), not from
+/// metadata (`KeyringVerificationMaterial.inspect` → `MessageInspection.signatures`), not from
 /// throw/no-throw, packet-declared Issuer Key IDs, or localized error text. The
 /// signer is resolved from the key librnp actually used to validate the
 /// signature, so spoofed/unhashed issuer metadata cannot override attribution.
 /// See `VerificationModels` for the multi-signature policy.
-
-private struct VerificationKeySnapshot: @unchecked Sendable {
-    let rawKey: Key
-    let shortKeyID: String
-}
 
 /// One verified signature, reduced to the typed fields the app needs.
 nonisolated private struct SignatureSummary: Sendable {
@@ -56,14 +51,8 @@ internal final class VerificationService {
         self.keyringService = keyringService
     }
 
-    private func verificationSnapshots() -> [VerificationKeySnapshot] {
-        keyringService.keys.compactMap { keyModel in
-            guard let rawKey = keyringService.rawKey(for: keyModel) else {
-                return nil
-            }
-
-            return VerificationKeySnapshot(rawKey: rawKey, shortKeyID: keyModel.shortKeyID)
-        }
+    private func verificationMaterial() -> KeyringVerificationMaterial {
+        keyringService.verificationMaterial()
     }
 
     /// Resolve a signer from the key librnp verified against, not the packet's
@@ -165,12 +154,10 @@ internal final class VerificationService {
     nonisolated private static func verifyPayload(
         data: Data,
         signature: Data? = nil,
-        using snapshots: [VerificationKeySnapshot],
+        using material: KeyringVerificationMaterial,
         originalMessage: String? = nil
     ) -> VerificationPayload {
-        let allKeys = snapshots.map(\.rawKey)
-
-        guard !allKeys.isEmpty else {
+        guard !material.isEmpty else {
             return VerificationPayload(
                 signatures: [],
                 operationalError: "No keys available for verification",
@@ -179,7 +166,7 @@ internal final class VerificationService {
         }
 
         do {
-            let inspection = try RNP.inspect(data, withSignature: signature, using: allKeys)
+            let inspection = try material.inspect(data: data, signature: signature)
             let summaries = inspection.signatures.map {
                 SignatureSummary(
                     fingerprint: $0.fingerprint,
@@ -211,13 +198,13 @@ internal final class VerificationService {
     /// original message so verification never silently rewrites user content.
     nonisolated private static func verifyCleartextPayload(
         _ signedMessage: String,
-        using snapshots: [VerificationKeySnapshot]
+        using material: KeyringVerificationMaterial
     ) -> VerificationPayload {
         guard let messageData = signedMessage.data(using: .utf8) else {
             return VerificationPayload(signatures: [], operationalError: "Failed to parse message", originalMessage: nil)
         }
 
-        let payload = verifyPayload(data: messageData, signature: nil, using: snapshots)
+        let payload = verifyPayload(data: messageData, signature: nil, using: material)
         // For cleartext, the displayed original is librnp's recovered content.
         return VerificationPayload(
             signatures: payload.signatures,
@@ -243,7 +230,7 @@ internal final class VerificationService {
         let payload = Self.verifyPayload(
             data: data,
             signature: signature,
-            using: verificationSnapshots()
+            using: verificationMaterial()
         )
         return verificationResult(from: payload)
     }
@@ -253,16 +240,16 @@ internal final class VerificationService {
     }
 
     func verifyAsync(data: Data, signature: Data?) async throws -> VerificationResult {
-        let snapshots = verificationSnapshots()
+        let material = verificationMaterial()
         let payload = await Task.detached(priority: .userInitiated) {
-            Self.verifyPayload(data: data, signature: signature, using: snapshots)
+            Self.verifyPayload(data: data, signature: signature, using: material)
         }.value
         return verificationResult(from: payload)
     }
 
     func verify(message: String, signature: String? = nil) throws -> VerificationResult {
         if message.hasPrefix("-----BEGIN PGP SIGNED MESSAGE-----") {
-            let payload = Self.verifyCleartextPayload(message, using: verificationSnapshots())
+            let payload = Self.verifyCleartextPayload(message, using: verificationMaterial())
             return verificationResult(from: payload)
         }
 
@@ -275,17 +262,17 @@ internal final class VerificationService {
         let payload = Self.verifyPayload(
             data: messageData,
             signature: signatureData,
-            using: verificationSnapshots()
+            using: verificationMaterial()
         )
         return verificationResult(from: payload)
     }
 
     func verifyAsync(message: String, signature: String? = nil) async throws -> VerificationResult {
-        let snapshots = verificationSnapshots()
+        let material = verificationMaterial()
 
         if message.hasPrefix("-----BEGIN PGP SIGNED MESSAGE-----") {
             let payload = await Task.detached(priority: .userInitiated) {
-                Self.verifyCleartextPayload(message, using: snapshots)
+                Self.verifyCleartextPayload(message, using: material)
             }.value
             return verificationResult(from: payload)
         }
@@ -297,7 +284,7 @@ internal final class VerificationService {
         let signatureData = Self.parseSignatureData(from: signature)
 
         let payload = await Task.detached(priority: .userInitiated) {
-            Self.verifyPayload(data: messageData, signature: signatureData, using: snapshots)
+            Self.verifyPayload(data: messageData, signature: signatureData, using: material)
         }.value
         return verificationResult(from: payload)
     }
@@ -311,11 +298,9 @@ internal final class VerificationService {
     nonisolated private static func verifyFilePayload(
         inputPath: String,
         signaturePath: String?,
-        using snapshots: [VerificationKeySnapshot]
+        using material: KeyringVerificationMaterial
     ) -> VerificationPayload {
-        let allKeys = snapshots.map(\.rawKey)
-
-        guard !allKeys.isEmpty else {
+        guard !material.isEmpty else {
             return VerificationPayload(
                 signatures: [],
                 operationalError: "No keys available for verification",
@@ -324,11 +309,7 @@ internal final class VerificationService {
         }
 
         do {
-            let verified = try RNP.verifyFile(
-                inputPath: inputPath,
-                signaturePath: signaturePath,
-                using: allKeys
-            )
+            let verified = try material.verifyFile(inputPath: inputPath, signaturePath: signaturePath)
             let summaries = verified.map {
                 SignatureSummary(
                     fingerprint: $0.fingerprint,
@@ -352,22 +333,22 @@ internal final class VerificationService {
     }
 
     func verify(file: URL, signatureFile: URL? = nil) throws -> VerificationResult {
-        let snapshots = verificationSnapshots()
+        let material = verificationMaterial()
         let payload = try Self.verifyFileUnderScope(
             file: file,
             signatureFile: signatureFile,
-            using: snapshots
+            using: material
         )
         return verificationResult(from: payload)
     }
 
     func verifyAsync(file: URL, signatureFile: URL? = nil) async throws -> VerificationResult {
-        let snapshots = verificationSnapshots()
+        let material = verificationMaterial()
         let payload = try await Task.detached(priority: .userInitiated) {
             try Self.verifyFileUnderScope(
                 file: file,
                 signatureFile: signatureFile,
-                using: snapshots
+                using: material
             )
         }.value
         return verificationResult(from: payload)
@@ -379,7 +360,7 @@ internal final class VerificationService {
     nonisolated private static func verifyFileUnderScope(
         file: URL,
         signatureFile: URL?,
-        using snapshots: [VerificationKeySnapshot]
+        using material: KeyringVerificationMaterial
     ) throws -> VerificationPayload {
         try SecureScopedFileAccess.withSecurityScopedAccess(to: file) { inputScoped in
             if let signatureFile {
@@ -387,14 +368,14 @@ internal final class VerificationService {
                     Self.verifyFilePayload(
                         inputPath: inputScoped.path,
                         signaturePath: signatureScoped.path,
-                        using: snapshots
+                        using: material
                     )
                 }
             }
             return Self.verifyFilePayload(
                 inputPath: inputScoped.path,
                 signaturePath: nil,
-                using: snapshots
+                using: material
             )
         }
     }

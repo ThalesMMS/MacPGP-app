@@ -19,8 +19,9 @@
 # A release-visible sentence should ultimately be category 'backlog' and then
 # converted + removed, leaving only verbatim/userdata/debug exceptions.
 #
-# By default CI scans the Main App (Core/Features/Navigation/Shared) plus every
-# shipped extension source tree, so no shipped bundle is unscanned (issue #148).
+# By default the audit scans the Main App (Core/Features/Navigation/Shared) plus
+# every shipped extension source tree, so no shipped bundle is unscanned (issue
+# #148).
 #
 # Usage:
 #   scripts/check-hardcoded-strings.sh [allowlist] [dir ...]

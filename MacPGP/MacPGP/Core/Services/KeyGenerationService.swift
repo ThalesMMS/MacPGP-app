@@ -24,8 +24,8 @@ nonisolated struct KeyGenerationParameters {
         email: String,
         comment: String? = nil,
         passphrase: String,
-        algorithm: KeyAlgorithm = .rsa,
-        keySize: Int = 4096,
+        algorithm: KeyAlgorithm = .eddsa,
+        keySize: Int = 256,
         expirationMonths: Int? = 24
     ) {
         self.name = name

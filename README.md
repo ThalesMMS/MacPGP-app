@@ -28,12 +28,12 @@ SHA-256  MacPGP-1.0.1.dmg
 Requirements and release notes:
 
 - Requires an Apple Silicon Mac (`arm64`) running macOS Tahoe 26.2 or later. The vendored OpenPGP bridge is `arm64`-only; Intel Macs and `x86_64` builds are not supported.
-- Build-host and CI architecture requirements for contributors are documented in [DEVELOPMENT.md](DEVELOPMENT.md).
+- Build-host and release architecture requirements for contributors are documented in [DEVELOPMENT.md](DEVELOPMENT.md).
 - Release notes are available on the [GitHub Releases page](https://github.com/ThalesMMS/MacPGP-app/releases). Project history is also tracked in [CHANGELOG.md](CHANGELOG.md).
 
 ## What MacPGP Does
 
-- Generate RSA keys in 2048, 3072, or 4096 bits
+- Generate RSA, ECDSA, and EdDSA keys, with EdDSA (Ed25519/X25519) as the default for new key generation
 - Import, export, and delete OpenPGP public and private keys
 - Encrypt messages and files for one or more recipients
 - Encrypt files directly from the macOS share sheet

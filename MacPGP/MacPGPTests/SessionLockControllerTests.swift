@@ -123,6 +123,34 @@ struct SessionLockControllerTests {
         withExtendedLifetime(controller) {}
     }
 
+    @Test("off-main system sleep notification does not block while main thread is busy")
+    func offMainSleepNotificationReturnsBeforeMainQueueRuns() async throws {
+        let cache = makeCache()
+        let workspace = NotificationCenter()
+        let controller = SessionLockController(
+            cache: cache,
+            workspaceNotificationCenter: workspace,
+            appNotificationCenter: NotificationCenter(),
+            lockNotificationCenter: NotificationCenter()
+        )
+
+        cache.store("secret", forKeyID: "ABCD")
+        let returned = DispatchSemaphore(value: 0)
+        let posterQueue = DispatchQueue(label: "MacPGPTests.SessionLockController.offMainPoster")
+
+        posterQueue.async {
+            workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+            returned.signal()
+        }
+
+        let result = waitForSemaphore(returned, timeout: .now() + .milliseconds(250))
+        #expect(result == .success)
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(cache.passphrase(forKeyID: "ABCD") == nil)
+        withExtendedLifetime(controller) {}
+    }
+
     @Test("ordinary app deactivation does NOT lock the cache")
     func ordinaryDeactivationDoesNotLock() {
         let cache = makeCache()
@@ -162,5 +190,9 @@ struct SessionLockControllerTests {
                 lock.unlock()
             }
         }
+    }
+
+    private func waitForSemaphore(_ semaphore: DispatchSemaphore, timeout: DispatchTime) -> DispatchTimeoutResult {
+        semaphore.wait(timeout: timeout)
     }
 }

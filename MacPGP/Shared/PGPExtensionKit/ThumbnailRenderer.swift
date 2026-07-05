@@ -1,5 +1,4 @@
-import Cocoa
-import QuickLookThumbnailing
+import AppKit
 
 /// Renders custom thumbnails for PGP encrypted files with visual indicators
 /// for different encryption types (binary vs ASCII armored)
@@ -141,7 +140,7 @@ nonisolated final class ThumbnailRenderer {
         let badgeSize = badgeString.size()
 
         // Badge background
-        let badgePadding: CGFloat = size.height * 0.04
+        let badgePadding = size.height * 0.04
         let badgeRect = CGRect(
             x: (size.width - badgeSize.width - badgePadding * 2) / 2,
             y: size.height * 0.15,

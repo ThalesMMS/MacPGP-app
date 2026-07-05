@@ -444,7 +444,7 @@ final class EncryptViewModel: SensitiveSessionState {
     ) {
         showingPassphrasePrompt = false
 
-        if let cached = PassphraseCache.shared.passphrase(for: signerKey) {
+        if let cached = PassphraseLookup.cachedPassphrase(for: signerKey) {
             passphrase = cached
             resume()
             return
@@ -453,20 +453,16 @@ final class EncryptViewModel: SensitiveSessionState {
         let requestID = UUID()
         passphraseRequestID = requestID
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            let stored = try? KeychainManager.shared.retrievePassphrase(for: signerKey)
+        PassphraseLookup.retrieveStoredPassphrase(for: signerKey) { [weak self] stored in
+            guard let self, self.passphraseRequestID == requestID else { return }
+            self.passphraseRequestID = nil
 
-            Task { @MainActor [weak self] in
-                guard let self, self.passphraseRequestID == requestID else { return }
-                self.passphraseRequestID = nil
-
-                if let stored {
-                    self.passphrase = stored
-                    resume()
-                } else {
-                    self.pendingAction = action
-                    self.showingPassphrasePrompt = true
-                }
+            if let stored {
+                self.passphrase = stored
+                resume()
+            } else {
+                self.pendingAction = action
+                self.showingPassphrasePrompt = true
             }
         }
     }

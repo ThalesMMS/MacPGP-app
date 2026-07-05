@@ -191,6 +191,7 @@ nonisolated enum ShareItemFileLoader {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("MacPGP-ShareItemFileLoader", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try excludeFromBackups(directory)
 
         var fileName = sanitizedFileName(suggestedName)
         if URL(fileURLWithPath: fileName).pathExtension.isEmpty,
@@ -199,6 +200,13 @@ nonisolated enum ShareItemFileLoader {
         }
 
         return directory.appendingPathComponent("\(UUID().uuidString)-\(fileName)")
+    }
+
+    private static func excludeFromBackups(_ directory: URL) throws {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var directory = directory
+        try directory.setResourceValues(values)
     }
 
     private static func sanitizedFileName(_ suggestedName: String?) -> String {

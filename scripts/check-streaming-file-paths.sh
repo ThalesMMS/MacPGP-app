@@ -9,7 +9,7 @@
 # `.read(contentsOf:`, `FileHandle(...).readDataToEndOfFile`). Small, bounded
 # reads (`readPrefix(from:maxBytes:)`, `fileSize(of:)`) remain allowed.
 #
-# Run locally or in CI:
+# Run locally or from the pre-push hook:
 #   bash scripts/check-streaming-file-paths.sh
 
 set -uo pipefail
@@ -17,8 +17,12 @@ cd "$(dirname "$0")/.."
 
 # Source files whose file-mode crypto paths must stay streaming/path-based.
 guarded_files=(
+  "MacPGP/MacPGP/Core/Crypto/RNPKitFacade.swift"
+  "MacPGP/MacPGP/Core/Services/EncryptionService+FileOperations.swift"
   "MacPGP/MacPGP/Core/Services/EncryptionService.swift"
   "MacPGP/MacPGP/Core/Services/VerificationService.swift"
+  "MacPGP/Shared/FileEncryptionOrchestrator.swift"
+  "MacPGP/Shared/KeyringEncryptionMaterial.swift"
 )
 
 # Whole-file read patterns that defeat streaming. `readPrefix`/`fileSize` are the
@@ -57,10 +61,22 @@ require_call() {  # <file> <pattern> <human description>
     fail=1
   fi
 }
-require_call "MacPGP/MacPGP/Core/Services/EncryptionService.swift" \
-  "RNP\.decryptFileTryingKeys|performStreamingTryDecryption" \
-  "the streaming auto-detect decrypt (decryptFileTryingKeys)"
+require_call "MacPGP/MacPGP/Core/Services/EncryptionService+FileOperations.swift" \
+  "performStreamingTryDecryption|candidates\.decryptFile" \
+  "the streaming auto-detect decrypt facade path"
+require_call "MacPGP/MacPGP/Core/Crypto/RNPKitFacade.swift" \
+  "RNP\.decryptFile|RNP\.decryptFileTryingKeys" \
+  "path-based decryption"
+require_call "MacPGP/Shared/FileEncryptionOrchestrator.swift" \
+  "material\.encryptFile" \
+  "shared path-based encryption orchestration"
+require_call "MacPGP/Shared/KeyringEncryptionMaterial.swift" \
+  "RNP\.encryptFile" \
+  "path-based encryption"
 require_call "MacPGP/MacPGP/Core/Services/VerificationService.swift" \
+  "verifyFilePayload|material\.verifyFile" \
+  "the verification facade's streaming path"
+require_call "MacPGP/MacPGP/Core/Crypto/RNPKitFacade.swift" \
   "RNP\.verifyFile" \
   "path-based verification (verifyFile)"
 
@@ -86,7 +102,7 @@ if [[ -f "$share_svc" ]]; then
     echo "  Stream via RNP.encryptFile(inputPath:outputPath:) instead (issue #142)."
     fail=1
   fi
-  require_call "$share_svc" "RNP\.encryptFile" "streaming share-sheet encryption (encryptFile)"
+  require_call "$share_svc" "FileEncryptionOrchestrator\.encryptFile" "shared streaming share-sheet encryption"
 fi
 
 if [[ "$fail" -ne 0 ]]; then

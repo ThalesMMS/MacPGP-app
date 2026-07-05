@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Local build/run/test wrapper for the MacPGP scheme.
 #
-# Mirrors the xcodebuild invocation in .github/workflows/ci.yml so a green local
-# build matches CI. By default the build is UNSIGNED (ad-hoc identity with
-# entitlements stripped) exactly like CI: it needs no provisioning profile or
-# Apple Developer team and is enough to verify the app compiles, links, and runs.
+# By default the build is UNSIGNED (ad-hoc identity with entitlements stripped):
+# it needs no provisioning profile or Apple Developer team and is enough to
+# verify the app compiles, links, and runs.
 # Pass --signed to build with the project's configured signing instead, which is
 # required when you need App Group / keychain entitlements to work (e.g. to
 # exercise the Finder Sync, Share, or Quick Look extensions).
@@ -15,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# --- Configuration (mirrors .github/workflows/ci.yml) -----------------------
+# --- Configuration ----------------------------------------------------------
 PROJECT_PATH="MacPGP/MacPGP.xcodeproj"
 SCHEME="MacPGP"
 DESTINATION="platform=macOS"
@@ -51,7 +50,7 @@ die()  { printf '%serror:%s %s\n' "$RED$BOLD" "$RESET" "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-MacPGP build helper — wraps the xcodebuild invocation used by CI.
+MacPGP build helper — wraps the local xcodebuild invocation for this project.
 
 Usage: scripts/build.sh [command] [options]
 
@@ -66,7 +65,7 @@ Commands:
 
 Options:
   -c, --configuration <name>   Build configuration (default: Debug)
-      --signed                 Use the project's signing instead of CI-style unsigned
+      --signed                 Use the project's signing instead of unsigned local mode
       --version <version>      Override MARKETING_VERSION, required for archive
       --build-number <number>  Override CURRENT_PROJECT_VERSION, required for archive
       --sign-identity <name>   Developer ID identity for dmg
@@ -74,10 +73,9 @@ Options:
       --skip-notarization      Create a signed local DMG without notarizing
   -h, --help                   Show this help
 
-By default the build is UNSIGNED (ad-hoc, entitlements stripped) exactly like CI,
-so it needs no provisioning profile or team. Use --signed when you need App Group
-/ keychain entitlements (e.g. to exercise the Finder Sync / Share / Quick Look
-extensions).
+By default the build is UNSIGNED (ad-hoc, entitlements stripped), so it needs no
+provisioning profile or team. Use --signed when you need App Group / keychain
+entitlements (e.g. to exercise the Finder Sync / Share / Quick Look extensions).
 
 Environment overrides:
   DERIVED_DATA_PATH         build output dir (default: DerivedData)
@@ -95,7 +93,7 @@ Environment overrides:
   CURRENT_PROJECT_VERSION   default value for --build-number
 
 Examples:
-  scripts/build.sh                  # unsigned Debug build (CI parity)
+  scripts/build.sh                  # unsigned Debug build
   scripts/build.sh run              # build and launch
   scripts/build.sh run --signed     # build with real signing, then launch
   scripts/build.sh test             # unit tests
@@ -158,8 +156,8 @@ if [[ "$SIGNED" -eq 1 ]]; then
   # automatic provisioning without an interactive Xcode session.
   signing_flags+=( -allowProvisioningUpdates )
 else
-  # CI parity: ad-hoc signing with entitlements stripped — no team or profile
-  # required. See the "Build MacPGP scheme" step in .github/workflows/ci.yml.
+  # Unsigned local mode: ad-hoc signing with entitlements stripped, so no team
+  # or provisioning profile is required.
   signing_flags+=(
     CODE_SIGN_STYLE=Manual
     CODE_SIGN_IDENTITY=-
@@ -226,7 +224,7 @@ developer_id_export_options_path() {
     printf '%s' "$EXPORT_OPTIONS_PATH"
     return
   fi
-  printf '%s/MacPGP-DeveloperIDExportOptions.plist' "$ARCHIVE_DIR"
+  printf '%s/MacPGP-appeloperIDExportOptions.plist' "$ARCHIVE_DIR"
 }
 dmg_output_path() {
   if [[ -n "$DMG_OUTPUT_OVERRIDE" ]]; then
@@ -238,7 +236,7 @@ dmg_output_path() {
   safe_version="$(safe_value "$MARKETING_VERSION_OVERRIDE")"
   printf '%s/dmg/MacPGP-%s.dmg' "$ARCHIVE_DIR" "$safe_version"
 }
-mode_label() { [[ "$SIGNED" -eq 1 ]] && echo "signed" || echo "unsigned, CI parity"; }
+mode_label() { [[ "$SIGNED" -eq 1 ]] && echo "signed" || echo "unsigned local"; }
 
 require_release_inputs() {
   local command_name="$1"
@@ -266,7 +264,7 @@ notarize_and_staple_app() {
   command -v ditto >/dev/null 2>&1 || die "ditto not found"
   command -v xcrun >/dev/null 2>&1 || die "xcrun not found"
 
-  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/macpgp-app-notary.XXXXXX")"
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/MacPGP-app-notary.XXXXXX")"
   zip_path="$tmp_dir/MacPGP.app.zip"
 
   (

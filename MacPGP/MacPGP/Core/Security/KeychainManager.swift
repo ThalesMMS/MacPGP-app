@@ -1,6 +1,23 @@
 import Foundation
 import Security
 
+nonisolated enum KeychainPassphraseBuffer {
+    static func withUTF8Data<T>(
+        from passphrase: String,
+        _ body: (NSMutableData) throws -> T
+    ) rethrows -> T {
+        let passphraseData = NSMutableData()
+        let byteCount = passphrase.utf8.count
+        passphrase.withCString { cString in
+            passphraseData.append(cString, length: byteCount)
+        }
+        defer {
+            passphraseData.resetBytes(in: NSRange(location: 0, length: passphraseData.length))
+        }
+        return try body(passphraseData)
+    }
+}
+
 nonisolated final class KeychainManager: Sendable {
     static let shared = KeychainManager()
 
@@ -58,39 +75,37 @@ nonisolated final class KeychainManager: Sendable {
     }
 
     func storePassphrase(_ passphrase: String, forKeyID keyID: String) throws {
-        guard let passphraseData = passphrase.data(using: .utf8) else {
-            throw OperationError.keychainError(underlying: nil)
-        }
-
         try deletePassphrase(forKeyID: keyID)
 
-        var query = passphraseQuery(forKeyID: keyID)
-        query[kSecValueData as String] = passphraseData
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        try KeychainPassphraseBuffer.withUTF8Data(from: passphrase) { passphraseData in
+            var query = passphraseQuery(forKeyID: keyID)
+            query[kSecValueData as String] = passphraseData
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
 
-        let status = secItem.add(query as CFDictionary, nil)
-        if status == errSecSuccess {
-            return
-        }
+            let status = secItem.add(query as CFDictionary, nil)
+            if status == errSecSuccess {
+                return
+            }
 
-        guard isDataProtectionKeychainUnavailable(status) else {
-            throw OperationError.keychainError(underlying: keychainError(from: status))
-        }
+            guard isDataProtectionKeychainUnavailable(status) else {
+                throw OperationError.keychainError(underlying: keychainError(from: status))
+            }
 
-        // Fail closed for new production writes: a missing Data Protection
-        // Keychain entitlement is a release/signing defect, not a recoverable
-        // condition, and silently creating a legacy item would mask it.
-        guard allowsLegacyFallbackForNewWrites else {
-            throw OperationError.keychainEntitlementMissing
-        }
+            // Fail closed for new production writes: a missing Data Protection
+            // Keychain entitlement is a release/signing defect, not a recoverable
+            // condition, and silently creating a legacy item would mask it.
+            guard allowsLegacyFallbackForNewWrites else {
+                throw OperationError.keychainEntitlementMissing
+            }
 
-        var legacyQuery = passphraseQuery(forKeyID: keyID, useDataProtectionKeychain: false)
-        legacyQuery[kSecValueData as String] = passphraseData
-        legacyQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+            var legacyQuery = passphraseQuery(forKeyID: keyID, useDataProtectionKeychain: false)
+            legacyQuery[kSecValueData as String] = passphraseData
+            legacyQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
 
-        let legacyStatus = secItem.add(legacyQuery as CFDictionary, nil)
-        guard legacyStatus == errSecSuccess else {
-            throw OperationError.keychainError(underlying: keychainError(from: legacyStatus))
+            let legacyStatus = secItem.add(legacyQuery as CFDictionary, nil)
+            guard legacyStatus == errSecSuccess else {
+                throw OperationError.keychainError(underlying: keychainError(from: legacyStatus))
+            }
         }
     }
 
@@ -131,50 +146,46 @@ nonisolated final class KeychainManager: Sendable {
     }
 
     private func storePassphraseInDataProtectionKeychain(_ passphrase: String, forKeyID keyID: String) throws -> Bool {
-        guard let passphraseData = passphrase.data(using: .utf8) else {
-            throw OperationError.keychainError(underlying: nil)
+        try KeychainPassphraseBuffer.withUTF8Data(from: passphrase) { passphraseData in
+            var query = passphraseQuery(forKeyID: keyID)
+            query[kSecValueData as String] = passphraseData
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+            query[kSecAttrGeneric as String] = Self.migratedDataProtectionMarker
+
+            let status = secItem.add(query as CFDictionary, nil)
+            if status == errSecSuccess {
+                return true
+            }
+
+            if isDataProtectionKeychainUnavailable(status) {
+                return false
+            }
+
+            throw OperationError.keychainError(underlying: keychainError(from: status))
         }
-
-        var query = passphraseQuery(forKeyID: keyID)
-        query[kSecValueData as String] = passphraseData
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
-        query[kSecAttrGeneric as String] = Self.migratedDataProtectionMarker
-
-        let status = secItem.add(query as CFDictionary, nil)
-        if status == errSecSuccess {
-            return true
-        }
-
-        if isDataProtectionKeychainUnavailable(status) {
-            return false
-        }
-
-        throw OperationError.keychainError(underlying: keychainError(from: status))
     }
 
     private func storePassphraseInLegacyKeychain(_ passphrase: String, forKeyID keyID: String) throws {
-        guard let passphraseData = passphrase.data(using: .utf8) else {
-            throw OperationError.keychainError(underlying: nil)
-        }
+        try KeychainPassphraseBuffer.withUTF8Data(from: passphrase) { passphraseData in
+            var query = passphraseQuery(forKeyID: keyID, useDataProtectionKeychain: false)
+            query[kSecValueData as String] = passphraseData
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
 
-        var query = passphraseQuery(forKeyID: keyID, useDataProtectionKeychain: false)
-        query[kSecValueData as String] = passphraseData
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+            let status = secItem.add(query as CFDictionary, nil)
+            if status == errSecSuccess {
+                return
+            }
 
-        let status = secItem.add(query as CFDictionary, nil)
-        if status == errSecSuccess {
-            return
-        }
+            guard status == errSecDuplicateItem else {
+                throw OperationError.keychainError(underlying: keychainError(from: status))
+            }
 
-        guard status == errSecDuplicateItem else {
-            throw OperationError.keychainError(underlying: keychainError(from: status))
-        }
-
-        let updateQuery = passphraseQuery(forKeyID: keyID, useDataProtectionKeychain: false)
-        let attributes: [String: Any] = [kSecValueData as String: passphraseData]
-        let updateStatus = secItem.update(updateQuery as CFDictionary, attributes as CFDictionary)
-        guard updateStatus == errSecSuccess else {
-            throw OperationError.keychainError(underlying: keychainError(from: updateStatus))
+            let updateQuery = passphraseQuery(forKeyID: keyID, useDataProtectionKeychain: false)
+            let attributes: [String: Any] = [kSecValueData as String: passphraseData]
+            let updateStatus = secItem.update(updateQuery as CFDictionary, attributes as CFDictionary)
+            guard updateStatus == errSecSuccess else {
+                throw OperationError.keychainError(underlying: keychainError(from: updateStatus))
+            }
         }
     }
 

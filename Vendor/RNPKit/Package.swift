@@ -27,6 +27,10 @@ let package = Package(
                 .linkedLibrary("z"),
                 .linkedFramework("Security")
             ]
+        ),
+        .testTarget(
+            name: "RNPKitTests",
+            dependencies: ["RNPKit"]
         )
     ]
 )

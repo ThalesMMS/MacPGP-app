@@ -83,6 +83,26 @@ struct ShareItemFileLoaderTests {
         #expect(loadedURL.pathExtension == "txt")
     }
 
+    @Test("staged share item directory is excluded from backups")
+    func stagedShareItemDirectoryIsExcludedFromBackups() async throws {
+        let provider = NSItemProvider()
+        provider.suggestedName = "backup-exclusion.txt"
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.plainText.identifier, visibility: .all) { completion in
+            completion("backup-exclusion".data(using: .utf8), nil)
+            return nil
+        }
+        let item = NSExtensionItem()
+        item.attachments = [provider]
+
+        let urls = await ShareItemFileLoader.fileURLs(from: [item])
+        let loadedURL = try #require(urls.first)
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
+
+        let directory = loadedURL.deletingLastPathComponent()
+        let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(values.isExcludedFromBackup == true)
+    }
+
     @Test("ignores attachments that do not provide file URLs")
     func ignoresNonFileURLAttachments() async {
         let item = NSExtensionItem()

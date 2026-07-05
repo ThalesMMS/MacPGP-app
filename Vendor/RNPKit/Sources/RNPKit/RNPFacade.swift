@@ -98,7 +98,8 @@ public enum RNP {
         armored: Bool,
         addSignature: Bool,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)? = nil
+        passphraseForKey: ((Key) -> String?)? = nil,
+        isCancelled: (@Sendable () -> Bool)? = nil
     ) throws {
         try RNPBackend.encryptFile(
             inputPath: inputPath,
@@ -106,7 +107,8 @@ public enum RNP {
             armored: armored,
             addSignature: addSignature,
             using: keys,
-            passphraseForKey: passphraseForKey
+            passphraseForKey: passphraseForKey,
+            isCancelled: isCancelled
         )
     }
 
@@ -114,13 +116,15 @@ public enum RNP {
         inputPath: String,
         outputPath: String,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)? = nil
+        passphraseForKey: ((Key) -> String?)? = nil,
+        isCancelled: (@Sendable () -> Bool)? = nil
     ) throws {
         try RNPBackend.decryptFile(
             inputPath: inputPath,
             outputPath: outputPath,
             using: keys,
-            passphraseForKey: passphraseForKey
+            passphraseForKey: passphraseForKey,
+            isCancelled: isCancelled
         )
     }
 
@@ -130,7 +134,8 @@ public enum RNP {
         detached: Bool,
         armored: Bool,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)? = nil
+        passphraseForKey: ((Key) -> String?)? = nil,
+        isCancelled: (@Sendable () -> Bool)? = nil
     ) throws {
         try RNPBackend.signFile(
             inputPath: inputPath,
@@ -138,7 +143,8 @@ public enum RNP {
             detached: detached,
             armored: armored,
             using: keys,
-            passphraseForKey: passphraseForKey
+            passphraseForKey: passphraseForKey,
+            isCancelled: isCancelled
         )
     }
 
@@ -151,13 +157,15 @@ public enum RNP {
         inputPath: String,
         outputPath: String,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)? = nil
+        passphraseForKey: ((Key) -> String?)? = nil,
+        isCancelled: (@Sendable () -> Bool)? = nil
     ) throws -> String? {
         try RNPBackend.decryptFileTryingKeys(
             inputPath: inputPath,
             outputPath: outputPath,
             using: keys,
-            passphraseForKey: passphraseForKey
+            passphraseForKey: passphraseForKey,
+            isCancelled: isCancelled
         )
     }
 
@@ -168,12 +176,14 @@ public enum RNP {
     public static func verifyFile(
         inputPath: String,
         signaturePath: String? = nil,
-        using keys: [Key]
+        using keys: [Key],
+        isCancelled: (@Sendable () -> Bool)? = nil
     ) throws -> [VerifiedSignature] {
         try RNPBackend.verifyFile(
             inputPath: inputPath,
             signaturePath: signaturePath,
-            using: keys
+            using: keys,
+            isCancelled: isCancelled
         )
     }
 

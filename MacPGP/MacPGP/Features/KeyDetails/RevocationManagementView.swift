@@ -416,7 +416,7 @@ final class RevocationManagementViewModel: SensitiveSessionState {
 
             // Apply the revocation
             let updatedKey = try await revocationService.applyRevocationAsync(to: key, certificate: certificateData)
-            try keyringService.replaceKey(updatedKey.rawKey)
+            try keyringService.replaceKey(updatedKey)
             onKeyUpdated(updatedKey)
 
             // Show success

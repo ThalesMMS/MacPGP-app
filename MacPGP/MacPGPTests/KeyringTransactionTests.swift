@@ -19,6 +19,8 @@ import RNPKit
 private final class FaultyKeyringPersistence: KeyringPersisting {
     var storedKeys: [Key]
     var failSave = false
+    var failRemoveVerification = false
+    var failRemoveTrust = false
     var importStash: [Key] = []
     private(set) var savedCount = 0
     private(set) var removedVerifications: [String] = []
@@ -48,9 +50,49 @@ private final class FaultyKeyringPersistence: KeyringPersisting {
     }
     func loadMetadata() -> KeyringMetadata { KeyringMetadata() }
     func updateVerificationStatus(forFingerprint fingerprint: String, isVerified: Bool, verificationDate: Date?, verificationMethod: String?) throws {}
-    func removeVerificationStatus(forFingerprint fingerprint: String) throws { removedVerifications.append(fingerprint) }
+    func removeVerificationStatus(forFingerprint fingerprint: String) throws {
+        if failRemoveVerification {
+            throw KeyringCleanupTestError.verification
+        }
+        removedVerifications.append(fingerprint)
+    }
     func updateTrustLevel(forFingerprint fingerprint: String, trustLevel: TrustLevel, notes: String?) throws {}
-    func removeTrustLevel(forFingerprint fingerprint: String) throws { removedTrusts.append(fingerprint) }
+    func removeTrustLevel(forFingerprint fingerprint: String) throws {
+        if failRemoveTrust {
+            throw KeyringCleanupTestError.trust
+        }
+        removedTrusts.append(fingerprint)
+    }
+}
+
+private enum KeyringCleanupTestError: Error, LocalizedError {
+    case verification
+    case trust
+    case passphrase
+
+    var errorDescription: String? {
+        switch self {
+        case .verification: return "verification cleanup failed"
+        case .trust: return "trust cleanup failed"
+        case .passphrase: return "passphrase cleanup failed"
+        }
+    }
+}
+
+private final class FaultyPassphraseDeleter: KeyPassphraseDeleting {
+    var error: Error?
+    private(set) var deletedFingerprints: [String] = []
+
+    init(error: Error? = nil) {
+        self.error = error
+    }
+
+    func deletePassphrase(for key: PGPKeyModel) throws {
+        if let error {
+            throw error
+        }
+        deletedFingerprints.append(key.fingerprint)
+    }
 }
 
 private func makeKey() -> Key {
@@ -113,6 +155,133 @@ struct KeyringTransactionMemoryTests {
         #expect(persistence.storedKeys.contains { $0.fingerprint == existing.fingerprint })
         #expect(persistence.removedVerifications.isEmpty)
         #expect(persistence.removedTrusts.isEmpty)
+    }
+
+    @Test("deleteKey: auxiliary cleanup failures are surfaced after the key is deleted")
+    func testDeleteKeySurfacesAuxiliaryCleanupFailures() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        persistence.failRemoveVerification = true
+        persistence.failRemoveTrust = true
+        let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
+        let service = KeyringService(
+            persistence: persistence,
+            autoSave: { true },
+            passphraseDeleter: passphraseDeleter
+        )
+        let model = try #require(service.keys.first(where: { $0.fingerprint == existing.fingerprint }))
+
+        let result = try service.deleteKey(model)
+
+        #expect(service.keys.isEmpty)
+        #expect(persistence.storedKeys.isEmpty)
+        #expect(result.cleanupFailures == [
+            .verificationStatus("verification cleanup failed"),
+            .trustLevel("trust cleanup failed"),
+            .passphrase("passphrase cleanup failed")
+        ])
+        #expect(result.userFacingWarning?.contains("Key deleted, but cleanup failed") == true)
+    }
+
+    @Test("deleted key cleanup can be retried without restoring the key")
+    func testDeletedKeyCleanupCanBeRetried() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
+        let service = KeyringService(
+            persistence: persistence,
+            autoSave: { true },
+            passphraseDeleter: passphraseDeleter
+        )
+        let model = try #require(service.keys.first(where: { $0.fingerprint == existing.fingerprint }))
+
+        _ = try service.deleteKey(model)
+        passphraseDeleter.error = nil
+        let retry = service.cleanupDeletedKeyArtifacts(for: model)
+
+        #expect(retry.cleanupFailures.isEmpty)
+        #expect(service.keys.isEmpty)
+        #expect(persistence.storedKeys.isEmpty)
+        #expect(passphraseDeleter.deletedFingerprints == [model.fingerprint])
+    }
+
+    @Test("KeyringViewModel presents cleanup warnings with a retry path")
+    func testKeyringViewModelPresentsCleanupWarningWithRetryPath() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
+        let service = KeyringService(
+            persistence: persistence,
+            autoSave: { true },
+            passphraseDeleter: passphraseDeleter
+        )
+        let viewModel = KeyringViewModel(keyringService: service)
+        let model = try #require(service.keys.first(where: { $0.fingerprint == existing.fingerprint }))
+
+        viewModel.confirmDelete(model)
+        viewModel.deleteKey()
+
+        #expect(service.keys.isEmpty)
+        #expect(viewModel.showingAlert)
+        #expect(viewModel.canRetryCleanup)
+        #expect(viewModel.alertMessage?.contains("Key deleted, but cleanup failed") == true)
+
+        passphraseDeleter.error = nil
+        viewModel.retryDeletedKeyCleanup()
+
+        #expect(viewModel.showingAlert)
+        #expect(!viewModel.canRetryCleanup)
+        #expect(viewModel.alertMessage?.contains("Cleanup completed") == true)
+    }
+
+    @Test("KeyringViewModel clears cleanup retry state before generic errors")
+    func testKeyringViewModelClearsCleanupRetryStateBeforeGenericErrors() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
+        let service = KeyringService(
+            persistence: persistence,
+            autoSave: { true },
+            passphraseDeleter: passphraseDeleter
+        )
+        let viewModel = KeyringViewModel(keyringService: service)
+        let model = try #require(service.keys.first(where: { $0.fingerprint == existing.fingerprint }))
+
+        viewModel.confirmDelete(model)
+        viewModel.deleteKey()
+        #expect(viewModel.canRetryCleanup)
+
+        viewModel.presentError("Export failed: disk full")
+
+        #expect(viewModel.showingAlert)
+        #expect(!viewModel.canRetryCleanup)
+        #expect(viewModel.alertTitle == String(localized: "common.error", defaultValue: "Error", comment: "Generic error alert title"))
+        #expect(viewModel.alertMessage == "Export failed: disk full")
+    }
+
+    @Test("KeyringViewModel clears cleanup title before generic success alerts")
+    func testKeyringViewModelClearsCleanupTitleBeforeGenericSuccessAlerts() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
+        let service = KeyringService(
+            persistence: persistence,
+            autoSave: { true },
+            passphraseDeleter: passphraseDeleter
+        )
+        let viewModel = KeyringViewModel(keyringService: service)
+        let model = try #require(service.keys.first(where: { $0.fingerprint == existing.fingerprint }))
+
+        viewModel.confirmDelete(model)
+        viewModel.deleteKey()
+        #expect(viewModel.canRetryCleanup)
+
+        viewModel.presentSuccess("Key uploaded successfully")
+
+        #expect(viewModel.showingAlert)
+        #expect(!viewModel.canRetryCleanup)
+        #expect(viewModel.alertTitle == String(localized: "common.success", defaultValue: "Success", comment: "Generic success alert title"))
+        #expect(viewModel.alertMessage == "Key uploaded successfully")
     }
 
     @Test("import is all-or-nothing: a persistence failure adds none of the keys")

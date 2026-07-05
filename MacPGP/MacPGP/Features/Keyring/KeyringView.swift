@@ -76,8 +76,15 @@ struct KeyringView: View {
         } message: { key in
             Text(String.localizedStringWithFormat(NSLocalizedString("keydetails.confirm_delete_format", comment: ""), key.displayName))
         }
-        .alert("Error", isPresented: $vm.showingAlert) {
-            Button("common.ok") {}
+        .alert(viewModel.alertTitle, isPresented: $vm.showingAlert) {
+            if viewModel.canRetryCleanup {
+                Button(String(localized: "keyring.retry_cleanup", defaultValue: "Retry Cleanup", comment: "Button to retry deleted-key metadata and Keychain cleanup")) {
+                    viewModel.retryDeletedKeyCleanup()
+                }
+            }
+            Button("common.ok") {
+                viewModel.dismissAlert()
+            }
         } message: {
             Text(viewModel.alertMessage ?? "An error occurred")
         }
@@ -88,8 +95,7 @@ struct KeyringView: View {
             defaultFilename: exportFileName
         ) { result in
             if case .failure(let error) = result {
-                viewModel.alertMessage = "Export failed: \(error.localizedDescription)"
-                viewModel.showingAlert = true
+                viewModel.presentError("Export failed: \(error.localizedDescription)")
             }
         }
         .sheet(isPresented: $showingBackupWizard) {
@@ -284,8 +290,7 @@ struct KeyringView: View {
             exportFileName = "\(key.displayName.replacingOccurrences(of: " ", with: "_"))_\(suffix).asc"
             showingExportSheet = true
         } catch {
-            viewModel.alertMessage = "Export failed: \(error.localizedDescription)"
-            viewModel.showingAlert = true
+            viewModel.presentError("Export failed: \(error.localizedDescription)")
         }
     }
 
@@ -304,14 +309,12 @@ struct KeyringView: View {
 
                 // Show success message
                 await MainActor.run {
-                    viewModel.alertMessage = "Key uploaded successfully to \(defaultServer.name)"
-                    viewModel.showingAlert = true
+                    viewModel.presentSuccess("Key uploaded successfully to \(defaultServer.name)")
                 }
             } catch {
                 // Show error message
                 await MainActor.run {
-                    viewModel.alertMessage = "Upload failed: \(error.localizedDescription)"
-                    viewModel.showingAlert = true
+                    viewModel.presentError("Upload failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -334,14 +337,12 @@ struct KeyringView: View {
 
                 // Show success message
                 await MainActor.run {
-                    viewModel.alertMessage = "Key refreshed successfully from \(defaultServer.name)"
-                    viewModel.showingAlert = true
+                    viewModel.presentSuccess("Key refreshed successfully from \(defaultServer.name)")
                 }
             } catch {
                 // Show error message
                 await MainActor.run {
-                    viewModel.alertMessage = "Refresh failed: \(error.localizedDescription)"
-                    viewModel.showingAlert = true
+                    viewModel.presentError("Refresh failed: \(error.localizedDescription)")
                 }
             }
         }

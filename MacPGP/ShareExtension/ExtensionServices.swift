@@ -122,61 +122,19 @@ final class ExtensionEncryptionService {
 
         progressCallback?(0.2)
 
-        let outputExtension = PGPFileExtensions.encryptedOutputExtension(armored: armored)
-        let output = outputURL ?? FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(UUID().uuidString)-\(file.lastPathComponent).\(outputExtension)")
+        let material = KeyringEncryptionMaterial(recipientKeys: recipientKeys, signerKey: signerKey)
+        let output = outputURL ?? Self.temporaryEncryptedOutputURL(for: file, armored: armored)
 
-        // Stream encryption directly between paths (issue #142): a large shared
-        // file is never loaded into a Data, and the encrypted output is never
-        // buffered. Write to a sibling temp file, then atomically promote it so a
-        // failure/cancellation never leaves a partial encrypted output behind.
-        let tempOutput = output.deletingLastPathComponent()
-            .appendingPathComponent(".\(UUID().uuidString).part")
-
-        func discardPartial() {
-            try? FileManager.default.removeItem(at: tempOutput)
-        }
-
-        do {
-            if let signerKey, let passphrase {
-                var allKeys = recipientKeys
-                allKeys.append(signerKey)
-                try RNP.encryptFile(
-                    inputPath: file.path,
-                    outputPath: tempOutput.path,
-                    armored: armored,
-                    addSignature: true,
-                    using: allKeys,
-                    passphraseForKey: { _ in passphrase }
-                )
-            } else {
-                try RNP.encryptFile(
-                    inputPath: file.path,
-                    outputPath: tempOutput.path,
-                    armored: armored,
-                    addSignature: false,
-                    using: recipientKeys
-                )
-            }
-            progressCallback?(0.8)
-        } catch RNPError.missingSigningKey {
-            discardPartial()
-            throw OperationError.signerKeyMissing
-        } catch {
-            discardPartial()
-            throw OperationError.encryptionFailed(underlying: error)
-        }
-
-        do {
-            if FileManager.default.fileExists(atPath: output.path) {
-                _ = try FileManager.default.replaceItemAt(output, withItemAt: tempOutput)
-            } else {
-                try FileManager.default.moveItem(at: tempOutput, to: output)
-            }
-        } catch {
-            discardPartial()
-            throw OperationError.fileAccessError(path: output.path)
-        }
+        try FileEncryptionOrchestrator.encryptFile(
+            input: file,
+            output: output,
+            material: material,
+            passphrase: passphrase,
+            armored: armored,
+            scopedBy: outputURL,
+            overwriteExistingOutput: true,
+            afterWrite: { progressCallback?(0.8) }
+        )
         progressCallback?(1.0)
 
         return output
@@ -209,5 +167,11 @@ final class ExtensionEncryptionService {
                 continuation.resume(throwing: error)
             }
         }
+    }
+
+    private static func temporaryEncryptedOutputURL(for file: URL, armored: Bool) -> URL {
+        let outputExtension = PGPFileExtensions.encryptedOutputExtension(armored: armored)
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString)-\(file.lastPathComponent).\(outputExtension)")
     }
 }

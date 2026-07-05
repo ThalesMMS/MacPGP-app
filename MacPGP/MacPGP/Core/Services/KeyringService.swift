@@ -1,6 +1,42 @@
 import Foundation
 import RNPKit
 
+nonisolated enum KeyDeletionCleanupFailure: Equatable {
+    case verificationStatus(String)
+    case trustLevel(String)
+    case passphrase(String)
+
+    var userFacingDescription: String {
+        switch self {
+        case .verificationStatus(let message):
+            return "verification metadata (\(message))"
+        case .trustLevel(let message):
+            return "trust metadata (\(message))"
+        case .passphrase(let message):
+            return "stored passphrase (\(message))"
+        }
+    }
+}
+
+nonisolated struct KeyDeletionResult: Equatable {
+    let deletedKeyID: String
+    let cleanupFailures: [KeyDeletionCleanupFailure]
+
+    var userFacingWarning: String? {
+        guard !cleanupFailures.isEmpty else { return nil }
+
+        let details = cleanupFailures.map(\.userFacingDescription).joined(separator: "; ")
+        return "Key deleted, but cleanup failed for \(details). Retry cleanup to remove orphaned metadata or passphrases."
+    }
+}
+
+@MainActor
+protocol KeyPassphraseDeleting {
+    func deletePassphrase(for key: PGPKeyModel) throws
+}
+
+extension KeychainManager: KeyPassphraseDeleting {}
+
 @Observable
 final class KeyringService {
     private(set) var keys: [PGPKeyModel] = []
@@ -8,14 +44,17 @@ final class KeyringService {
     private(set) var lastError: OperationError?
 
     private let persistence: any KeyringPersisting
+    private let passphraseDeleter: any KeyPassphraseDeleting
     private let autoSaveProvider: () -> Bool
     private var rawKeys: [Key] = []
 
     init(
         persistence: any KeyringPersisting = KeyringPersistence(),
-        autoSave: @escaping () -> Bool = { PreferencesManager.shared.autoSaveKeyring }
+        autoSave: @escaping () -> Bool = { PreferencesManager.shared.autoSaveKeyring },
+        passphraseDeleter: any KeyPassphraseDeleting = KeychainManager.shared
     ) {
         self.persistence = persistence
+        self.passphraseDeleter = passphraseDeleter
         self.autoSaveProvider = autoSave
         loadKeys()
     }
@@ -117,7 +156,7 @@ final class KeyringService {
     }
 
     func exportKey(_ keyModel: PGPKeyModel, includeSecretKey: Bool = false, armored: Bool = true) throws -> Data {
-        guard let key = rawKey(for: keyModel) else {
+        guard let key = rawKeyMatching(keyModel) else {
             throw OperationError.keyNotFound(keyID: keyModel.shortKeyID)
         }
 
@@ -128,7 +167,8 @@ final class KeyringService {
         }
     }
 
-    func deleteKey(_ keyModel: PGPKeyModel) throws {
+    @discardableResult
+    func deleteKey(_ keyModel: PGPKeyModel) throws -> KeyDeletionResult {
         // The keyring deletion is authoritative and is committed first (issue
         // #144): only if the proposed key removal persists do we touch the
         // auxiliary metadata / Keychain state, so a persistence failure can never
@@ -141,15 +181,41 @@ final class KeyringService {
         // gone from the committed keyring, so a cleanup failure is reported and
         // retryable rather than corrupting keyring state. Metadata is keyed by
         // fingerprint and harmlessly ignores a stale entry until retried.
-        try? persistence.removeVerificationStatus(forFingerprint: keyModel.fingerprint)
-        try? persistence.removeTrustLevel(forFingerprint: keyModel.fingerprint)
+        return cleanupDeletedKeyArtifacts(for: keyModel)
+    }
+
+    @discardableResult
+    func cleanupDeletedKeyArtifacts(for keyModel: PGPKeyModel) -> KeyDeletionResult {
+        var cleanupFailures: [KeyDeletionCleanupFailure] = []
 
         do {
-            try KeychainManager.shared.deletePassphrase(for: keyModel)
+            try persistence.removeVerificationStatus(forFingerprint: keyModel.fingerprint)
         } catch {
-            NSLog("[KeyringService] Passphrase cleanup after deleting \(keyModel.shortKeyID) failed: \(error.localizedDescription)")
-            lastError = .persistenceError(underlying: error)
+            cleanupFailures.append(.verificationStatus(cleanupErrorMessage(error)))
         }
+
+        do {
+            try persistence.removeTrustLevel(forFingerprint: keyModel.fingerprint)
+        } catch {
+            cleanupFailures.append(.trustLevel(cleanupErrorMessage(error)))
+        }
+
+        do {
+            try passphraseDeleter.deletePassphrase(for: keyModel)
+        } catch {
+            cleanupFailures.append(.passphrase(cleanupErrorMessage(error)))
+        }
+
+        if !cleanupFailures.isEmpty {
+            let details = cleanupFailures.map(\.userFacingDescription).joined(separator: "; ")
+            NSLog("[KeyringService] Cleanup after deleting \(keyModel.shortKeyID) failed: \(details)")
+        }
+
+        return KeyDeletionResult(deletedKeyID: keyModel.shortKeyID, cleanupFailures: cleanupFailures)
+    }
+
+    private func cleanupErrorMessage(_ error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 
     func key(withFingerprint fingerprint: String) -> PGPKeyModel? {
@@ -160,8 +226,71 @@ final class KeyringService {
         keys.first { $0.shortKeyID.hasSuffix(shortID) || shortID.hasSuffix($0.shortKeyID) }
     }
 
-    func rawKey(for model: PGPKeyModel) -> Key? {
+    private func rawKeyMatching(_ model: PGPKeyModel) -> Key? {
         rawKeys.first { $0.fingerprint == model.fingerprint }
+    }
+
+    func encryptionMaterial(
+        for recipients: [PGPKeyModel],
+        signedBy signer: PGPKeyModel?
+    ) throws -> KeyringEncryptionMaterial {
+        let recipientKeys = recipients.compactMap { rawKeyMatching($0) }
+        guard recipientKeys.count == recipients.count else {
+            throw OperationError.keyNotFound(keyID: "recipient")
+        }
+
+        guard let signer else {
+            return KeyringEncryptionMaterial(recipientKeys: recipientKeys, signerKey: nil)
+        }
+
+        guard let signerKey = rawKeyMatching(signer) else {
+            throw OperationError.keyNotFound(keyID: signer.shortKeyID)
+        }
+        guard signerKey.isSecret else {
+            throw OperationError.noSecretKey
+        }
+
+        return KeyringEncryptionMaterial(recipientKeys: recipientKeys, signerKey: signerKey)
+    }
+
+    func decryptionMaterial(for key: PGPKeyModel) throws -> KeyringDecryptionMaterial {
+        guard let rawKey = rawKeyMatching(key) else {
+            throw OperationError.keyNotFound(keyID: key.shortKeyID)
+        }
+
+        return KeyringDecryptionMaterial(key: rawKey)
+    }
+
+    func decryptionCandidates() -> KeyringDecryptionCandidates {
+        let pairs = secretKeys().compactMap { keyModel -> (model: PGPKeyModel, key: Key)? in
+            guard let rawKey = rawKeyMatching(keyModel) else {
+                return nil
+            }
+            return (model: keyModel, key: rawKey)
+        }
+
+        return KeyringDecryptionCandidates(pairs)
+    }
+
+    func signingMaterial(for key: PGPKeyModel, asOf now: Date) throws -> KeyringSigningMaterial {
+        guard let rawKey = rawKeyMatching(key) else {
+            throw OperationError.keyNotFound(keyID: key.shortKeyID)
+        }
+
+        return KeyringSigningMaterial(
+            key: rawKey,
+            isSecret: rawKey.isSecret,
+            isRevoked: key.isRevoked,
+            isExpired: key.isExpired(asOf: now)
+        )
+    }
+
+    func verificationMaterial() -> KeyringVerificationMaterial {
+        KeyringVerificationMaterial(keys: rawKeys)
+    }
+
+    func replaceKey(_ keyModel: PGPKeyModel) throws {
+        try replaceKey(keyModel.rawKey)
     }
 
     func secretKeys() -> [PGPKeyModel] {

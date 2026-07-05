@@ -227,8 +227,8 @@ struct KeyGenerationServiceTests {
             passphrase: "Password123!"
         )
 
-        #expect(params.algorithm == .rsa)
-        #expect(params.keySize == 4096)
+        #expect(params.algorithm == .eddsa)
+        #expect(params.keySize == 256)
         #expect(params.expirationMonths == 24)
         #expect(params.comment == nil)
     }

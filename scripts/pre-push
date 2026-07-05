@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+info() { printf '==> %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+run() {
+  info "$*"
+  "$@"
+}
+
+require_tool() {
+  command -v "$1" >/dev/null 2>&1 || die "$1 not found. Install with: brew install swiftlint swiftformat"
+}
+
+skip_swift_tools="${MACPGP_PRE_PUSH_SKIP_SWIFT_TOOLS:-0}"
+skip_guardrails="${MACPGP_PRE_PUSH_SKIP_GUARDRAILS:-0}"
+run_tests="${MACPGP_PRE_PUSH_RUN_TESTS:-0}"
+
+if [[ "$skip_swift_tools" == "1" ]]; then
+  info "Skipping SwiftLint/SwiftFormat because MACPGP_PRE_PUSH_SKIP_SWIFT_TOOLS=1"
+else
+  require_tool swiftlint
+  require_tool swiftformat
+
+  run swiftlint lint --config .swiftlint.yml --quiet
+  run swiftformat --lint --config .swiftformat MacPGP Vendor/RNPKit/Sources
+fi
+
+if [[ "$skip_guardrails" == "1" ]]; then
+  info "Skipping guardrail scripts because MACPGP_PRE_PUSH_SKIP_GUARDRAILS=1"
+else
+  run bash scripts/check-archive-entitlements.sh --source
+  run bash scripts/check-bridge-architectures.sh
+  run bash scripts/check-extension-scope-consistency.sh
+  run bash scripts/check-hardcoded-strings.sh
+  run bash scripts/check-localization-parity.sh
+  run bash scripts/check-quicklook-scope.sh
+  run bash scripts/check-rnpkit-facade-boundary.sh
+  run bash scripts/check-rnp-bridge-security-metadata.sh
+  run bash scripts/check-screenshots.sh
+  run bash scripts/check-sensitive-state-lock.sh
+  run env CONFIGURATION=Release bash scripts/check-shareextension-in-release.sh
+  run bash scripts/check-streaming-file-paths.sh
+  run bash Vendor/RNPBridge/scripts/check-rnp-bridge-minos.sh
+fi
+
+if [[ "$run_tests" == "1" ]]; then
+  run scripts/build.sh test
+else
+  info "Skipping unit tests by default. Set MACPGP_PRE_PUSH_RUN_TESTS=1 to run scripts/build.sh test."
+fi
+
+info "MacPGP pre-push checks passed."

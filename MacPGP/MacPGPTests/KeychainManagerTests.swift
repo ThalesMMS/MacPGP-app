@@ -127,6 +127,24 @@ struct KeychainManagerTests {
         #expect(try rawPassphrase(serviceName: serviceName, keyID: legacyKeyID, useDataProtectionKeychain: false) == nil)
     }
 
+    @Test("storePassphrase zeroes encoded passphrase buffer after keychain write")
+    func storePassphraseZeroesEncodedPassphraseBufferAfterKeychainWrite() throws {
+        let secItem = PassphraseDataCaptureSecItemClient()
+        let manager = KeychainManager(serviceName: makeServiceName(), secItem: secItem)
+        let passphrase = "SensitiveKeychainPassphrase123!"
+
+        try manager.storePassphrase(passphrase, forKeyID: "zeroing-\(UUID().uuidString)")
+
+        let capturedBytesDuringAdd = try #require(secItem.valueDataBytesDuringAdd)
+        #expect(capturedBytesDuringAdd == Array(passphrase.utf8))
+
+        let capturedValueData = try #require(secItem.capturedValueData)
+        #expect(capturedValueData.length == passphrase.utf8.count)
+        let bytes = capturedValueData.bytes.bindMemory(to: UInt8.self, capacity: capturedValueData.length)
+        let capturedBytesAfterWrite = Array(UnsafeBufferPointer(start: bytes, count: capturedValueData.length))
+        #expect(capturedBytesAfterWrite == Array(repeating: 0, count: passphrase.utf8.count))
+    }
+
     private func makeGeneratedKey() -> PGPKeyModel {
         let generator = KeyGenerator()
         generator.keyAlgorithm = .RSA
@@ -275,5 +293,45 @@ struct KeychainManagerTests {
         }
 
         return query
+    }
+}
+
+private final class PassphraseDataCaptureSecItemClient: SecItemClient, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _capturedValueData: NSData?
+    private var _valueDataBytesDuringAdd: [UInt8]?
+
+    var capturedValueData: NSData? {
+        lock.lock(); defer { lock.unlock() }
+        return _capturedValueData
+    }
+
+    var valueDataBytesDuringAdd: [UInt8]? {
+        lock.lock(); defer { lock.unlock() }
+        return _valueDataBytesDuringAdd
+    }
+
+    func add(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
+        let dict = attributes as NSDictionary
+        if let valueData = dict[kSecValueData as String] as? NSData {
+            let bytes = valueData.bytes.bindMemory(to: UInt8.self, capacity: valueData.length)
+            lock.lock()
+            _capturedValueData = valueData
+            _valueDataBytesDuringAdd = Array(UnsafeBufferPointer(start: bytes, count: valueData.length))
+            lock.unlock()
+        }
+        return errSecSuccess
+    }
+
+    func copyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
+        errSecItemNotFound
+    }
+
+    func update(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
+        errSecSuccess
+    }
+
+    func delete(_ query: CFDictionary) -> OSStatus {
+        errSecItemNotFound
     }
 }

@@ -10,8 +10,8 @@ final class KeyGenerationViewModel: SensitiveSessionState {
     var comment: String = ""
     var passphrase: String = ""
     var confirmPassphrase: String = ""
-    var algorithm: KeyAlgorithm = .rsa
-    var keySize: Int = 4096
+    var algorithm: KeyAlgorithm = .eddsa
+    var keySize: Int = 256
     var expirationMonths: Int = 24
     var neverExpires: Bool = false
     var storeInKeychain: Bool = true

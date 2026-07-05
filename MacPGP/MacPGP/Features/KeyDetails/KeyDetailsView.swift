@@ -9,8 +9,10 @@ struct KeyDetailsView: View {
     @State private var exportData: Data?
     @State private var exportFileName: String = ""
     @State private var showingDeleteConfirmation = false
+    @State private var alertTitle = String(localized: "common.error", defaultValue: "Error", comment: "Generic error alert title")
     @State private var alertMessage: String?
     @State private var showingAlert = false
+    @State private var cleanupRetryKey: PGPKeyModel?
     @State private var showingFingerprintVerification = false
     @State private var showingTrustLevelPicker = false
     @State private var showingRevocationManagement = false
@@ -112,8 +114,15 @@ struct KeyDetailsView: View {
         } message: {
             Text(String.localizedStringWithFormat(NSLocalizedString("keydetails.confirm_delete_format", comment: ""), currentKey.displayName))
         }
-        .alert("Error", isPresented: $showingAlert) {
-            Button("common.ok") {}
+        .alert(alertTitle, isPresented: $showingAlert) {
+            if cleanupRetryKey != nil {
+                Button(String(localized: "keyring.retry_cleanup", defaultValue: "Retry Cleanup", comment: "Button to retry deleted-key metadata and Keychain cleanup")) {
+                    retryDeletedKeyCleanup()
+                }
+            }
+            Button("common.ok") {
+                dismissAlert()
+            }
         } message: {
             Text(alertMessage ?? "An error occurred")
         }
@@ -124,8 +133,7 @@ struct KeyDetailsView: View {
             defaultFilename: exportFileName
         ) { result in
             if case .failure(let error) = result {
-                alertMessage = "Export failed: \(error.localizedDescription)"
-                showingAlert = true
+                presentError("Export failed: \(error.localizedDescription)")
             }
         }
         .sheet(isPresented: $showingTrustLevelPicker) {
@@ -324,203 +332,55 @@ struct KeyDetailsView: View {
             exportFileName = "\(currentKey.displayName.replacingOccurrences(of: " ", with: "_"))_\(suffix).asc"
             showingExportSheet = true
         } catch {
-            alertMessage = "Export failed: \(error.localizedDescription)"
-            showingAlert = true
+            presentError("Export failed: \(error.localizedDescription)")
         }
     }
 
     private func deleteKey() {
         do {
-            try keyringService.deleteKey(currentKey)
+            let key = currentKey
+            let result = try keyringService.deleteKey(key)
+            presentCleanupWarningIfNeeded(result, retryKey: key)
         } catch {
-            alertMessage = "Failed to delete key: \(error.localizedDescription)"
+            presentError("Failed to delete key: \(error.localizedDescription)")
+        }
+    }
+
+    private func retryDeletedKeyCleanup() {
+        guard let key = cleanupRetryKey else { return }
+
+        let result = keyringService.cleanupDeletedKeyArtifacts(for: key)
+        if result.cleanupFailures.isEmpty {
+            cleanupRetryKey = nil
+            alertTitle = String(localized: "keyring.cleanup_complete_title", defaultValue: "Cleanup Complete", comment: "Title after retrying deleted-key cleanup")
+            alertMessage = String(localized: "keyring.cleanup_complete_message", defaultValue: "Cleanup completed.", comment: "Message after retrying deleted-key cleanup")
             showingAlert = true
-        }
-    }
-}
-
-struct KeyBadge: View {
-    let text: String
-    let color: Color
-
-    var body: some View {
-        Text(text)
-            .font(.caption)
-            .fontWeight(.medium)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(color.opacity(0.15))
-            .foregroundStyle(color)
-            .clipShape(Capsule())
-    }
-}
-
-#if DEBUG
-#Preview {
-    let keyringService = KeyringService()
-
-    KeyDetailsView(key: .preview)
-        .environment(keyringService)
-        .frame(width: 500, height: 600)
-}
-#endif
-
-private struct KeyExpirationEditorView: View {
-    let key: PGPKeyModel
-    let onUpdated: (PGPKeyModel) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(KeyringService.self) private var keyringService
-    @State private var expirationService = KeyExpirationService.shared
-    @State private var passphrase = ""
-    @State private var selectedDate: Date
-    @State private var errorMessage: String?
-    @State private var isProcessing = false
-    @State private var updateTask: Task<Void, Never>?
-
-    init(key: PGPKeyModel, onUpdated: @escaping (PGPKeyModel) -> Void) {
-        self.key = key
-        self.onUpdated = onUpdated
-
-        let defaultDate = key.expirationDate.flatMap {
-            $0 > Date() ? $0 : nil
-        } ?? Calendar.current.date(byAdding: .year, value: 1, to: Date()) ?? Date()
-        _selectedDate = State(initialValue: Calendar.current.startOfDay(for: defaultDate))
-    }
-
-    var body: some View {
-        let validationIssues = expirationService.validateExpirationDate(normalizedSelectedDate, forKey: key)
-
-        NavigationStack {
-            Form {
-                Section("keydetails.key") {
-                    Text(key.displayName)
-                        .font(.headline)
-                    Text(key.shortKeyID)
-                        .font(.caption)
-                        .fontDesign(.monospaced)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("settings.expiration") {
-                    DatePicker(
-                        "New Expiration Date",
-                        selection: Binding(
-                            get: { selectedDate },
-                            set: { selectedDate = normalizedDate($0) }
-                        ),
-                        in: minimumSelectableDate...,
-                        displayedComponents: [.date]
-                    )
-
-                    ForEach(validationIssues, id: \.self) { issue in
-                        Text(issue.message)
-                            .font(.caption)
-                            .foregroundStyle(issue.severity == .warning ? .orange : .red)
-                    }
-                }
-
-                Section("keygen.passphrase") {
-                    PassphraseField(title: "Passphrase", passphrase: $passphrase)
-                }
-
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .navigationTitle("keydetails.edit_expiration")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("keygen.cancel") {
-                        guard !isProcessing else { return }
-                        dismiss()
-                    }
-                    .disabled(isProcessing)
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("keydetails.update") {
-                        updateExpiration()
-                    }
-                    .disabled(isProcessing || passphrase.isEmpty || hasBlockingValidationIssue)
-                }
-            }
-        }
-        .frame(width: 480, height: 360)
-        .interactiveDismissDisabled(isProcessing)
-        .onDisappear {
-            updateTask?.cancel()
-            updateTask = nil
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .macPGPDidLock)) { _ in
-            // Cancel the in-flight update (it checks Task.isCancelled before
-            // applying), clear the passphrase, and dismiss the editor.
-            updateTask?.cancel()
-            updateTask = nil
-            passphrase = ""
-            isProcessing = false
-            dismiss()
+        } else {
+            presentCleanupWarningIfNeeded(result, retryKey: key)
         }
     }
 
-    private var hasBlockingValidationIssue: Bool {
-        expirationService.validateExpirationDate(normalizedSelectedDate, forKey: key)
-            .contains { $0.severity == .error }
-    }
-
-    private var minimumSelectableDate: Date {
-        normalizedDate(Date())
-    }
-
-    private var normalizedSelectedDate: Date {
-        normalizedDate(selectedDate)
-    }
-
-    private func normalizedDate(_ date: Date) -> Date {
-        Calendar.current.startOfDay(for: date)
-    }
-
-    private func updateExpiration() {
-        guard !isProcessing else { return }
-
-        isProcessing = true
-        errorMessage = nil
-
-        let expirationDate = normalizedSelectedDate
-        updateTask = Task { @MainActor in
-            defer {
-                isProcessing = false
-                updateTask = nil
-            }
-
-            do {
-                let updatedKey = try await extendExpirationAndPersist(expirationDate: expirationDate)
-                guard !Task.isCancelled else { return }
-                onUpdated(updatedKey)
-                dismiss()
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else { return }
-                errorMessage = error.userFacingMessage
-            }
+    private func presentCleanupWarningIfNeeded(_ result: KeyDeletionResult, retryKey: PGPKeyModel) {
+        guard let warning = result.userFacingWarning else {
+            cleanupRetryKey = nil
+            return
         }
+
+        cleanupRetryKey = retryKey
+        alertTitle = String(localized: "keyring.cleanup_warning_title", defaultValue: "Cleanup Warning", comment: "Title for non-fatal deleted-key cleanup warning")
+        alertMessage = warning
+        showingAlert = true
     }
 
-    private func extendExpirationAndPersist(expirationDate: Date) async throws -> PGPKeyModel {
-        let updatedKey = try await expirationService.extendExpirationAsync(
-            for: key,
-            newExpirationDate: normalizedDate(expirationDate),
-            passphrase: passphrase
-        )
+    private func dismissAlert() {
+        cleanupRetryKey = nil
+        showingAlert = false
+    }
 
-        try Task.checkCancellation()
-        try keyringService.replaceKey(updatedKey.rawKey)
-
-        return updatedKey
+    private func presentError(_ message: String) {
+        cleanupRetryKey = nil
+        alertTitle = String(localized: "common.error", defaultValue: "Error", comment: "Generic error alert title")
+        alertMessage = message
+        showingAlert = true
     }
 }

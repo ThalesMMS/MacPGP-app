@@ -1,6 +1,34 @@
 import Foundation
 import RNPBridge
 
+enum RNPPasswordBuffer {
+    static func copy(
+        _ password: String,
+        into buffer: UnsafeMutablePointer<CChar>?,
+        bufferLength: Int
+    ) -> Bool {
+        guard
+            let buffer,
+            bufferLength > 1
+        else {
+            return false
+        }
+
+        let byteCount = password.utf8.count
+        guard byteCount + 1 <= bufferLength else {
+            return false
+        }
+
+        // librnp owns this callback buffer after return and is responsible for
+        // clearing it. Rejecting oversize passphrases avoids silent truncation.
+        return password.withCString { cString in
+            memcpy(buffer, cString, byteCount)
+            buffer[byteCount] = 0
+            return true
+        }
+    }
+}
+
 private func rnpPasswordCallback(
     _ ffi: OpaquePointer?,
     _ context: UnsafeMutableRawPointer?,
@@ -9,11 +37,7 @@ private func rnpPasswordCallback(
     _ buffer: UnsafeMutablePointer<CChar>?,
     _ bufferLength: Int
 ) -> Bool {
-    guard
-        let context,
-        let buffer,
-        bufferLength > 1
-    else {
+    guard let context else {
         return false
     }
 
@@ -22,21 +46,52 @@ private func rnpPasswordCallback(
         return false
     }
 
-    let scalarCount = password.utf8.count
-    guard scalarCount + 1 <= bufferLength else {
+    return RNPPasswordBuffer.copy(password, into: buffer, bufferLength: bufferLength)
+}
+
+private func rnpCancellableInputReader(
+    _ context: UnsafeMutableRawPointer?,
+    _ buffer: UnsafeMutableRawPointer?,
+    _ length: Int,
+    _ bytesRead: UnsafeMutablePointer<Int>?
+) -> Bool {
+    guard let context, let buffer, let bytesRead else {
         return false
     }
 
-    return password.withCString { cString in
-        strncpy(buffer, cString, bufferLength)
-        buffer[scalarCount] = 0
-        return true
+    let box = Unmanaged<RNPBackend.CancellableInputContext>.fromOpaque(context).takeUnretainedValue()
+    return box.read(into: buffer, length: length, bytesRead: bytesRead)
+}
+
+private func rnpCancellableInputCloser(_ context: UnsafeMutableRawPointer?) {
+    guard let context else { return }
+    let box = Unmanaged<RNPBackend.CancellableInputContext>.fromOpaque(context).takeRetainedValue()
+    box.close()
+}
+
+private func rnpCancellableOutputWriter(
+    _ context: UnsafeMutableRawPointer?,
+    _ buffer: UnsafeRawPointer?,
+    _ length: Int
+) -> Bool {
+    guard let context, let buffer else {
+        return false
     }
+
+    let box = Unmanaged<RNPBackend.CancellableOutputContext>.fromOpaque(context).takeUnretainedValue()
+    return box.write(buffer, length: length)
+}
+
+private func rnpCancellableOutputCloser(_ context: UnsafeMutableRawPointer?, _ discard: Bool) {
+    guard let context else { return }
+    let box = Unmanaged<RNPBackend.CancellableOutputContext>.fromOpaque(context).takeRetainedValue()
+    box.close(discard: discard)
 }
 
 enum RNPBackend {
     private static let publicKeyFormat = "GPG"
     private static let secretKeyFormat = "GPG"
+    typealias CancellationCheck = @Sendable () -> Bool
 
     final class PasswordProviderBox {
         let resolver: (Key) -> String?
@@ -63,6 +118,94 @@ enum RNPBackend {
             }
 
             return nil
+        }
+    }
+
+    final class CancellableInputContext {
+        private let handle: FileHandle
+        private let isCancelled: CancellationCheck
+
+        init(path: String, isCancelled: @escaping CancellationCheck) throws {
+            self.handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+            self.isCancelled = isCancelled
+        }
+
+        func read(
+            into buffer: UnsafeMutableRawPointer,
+            length: Int,
+            bytesRead: UnsafeMutablePointer<Int>
+        ) -> Bool {
+            bytesRead.pointee = 0
+
+            guard length > 0 else {
+                return true
+            }
+
+            guard !isCancelled() else {
+                return false
+            }
+
+            do {
+                let data = try handle.read(upToCount: length) ?? Data()
+                data.copyBytes(to: buffer.assumingMemoryBound(to: UInt8.self), count: data.count)
+                bytesRead.pointee = data.count
+                return !isCancelled()
+            } catch {
+                return false
+            }
+        }
+
+        func close() {
+            handle.closeFile()
+        }
+    }
+
+    final class CancellableOutputContext {
+        private let url: URL
+        private let handle: FileHandle
+        private let isCancelled: CancellationCheck
+        private var cancelled = false
+
+        init(path: String, isCancelled: @escaping CancellationCheck) throws {
+            self.url = URL(fileURLWithPath: path)
+            self.isCancelled = isCancelled
+
+            if FileManager.default.fileExists(atPath: path) {
+                try FileManager.default.removeItem(at: url)
+            }
+            guard FileManager.default.createFile(atPath: path, contents: nil) else {
+                throw NSError(
+                    domain: NSCocoaErrorDomain,
+                    code: CocoaError.fileWriteUnknown.rawValue,
+                    userInfo: [NSLocalizedDescriptionKey: "Unable to create RNP output file at \(path)"]
+                )
+            }
+            self.handle = try FileHandle(forWritingTo: url)
+        }
+
+        func write(_ buffer: UnsafeRawPointer, length: Int) -> Bool {
+            guard !isCancelled() else {
+                cancelled = true
+                return false
+            }
+
+            do {
+                try handle.write(contentsOf: Data(bytes: buffer, count: length))
+                if isCancelled() {
+                    cancelled = true
+                    return false
+                }
+                return true
+            } catch {
+                return false
+            }
+        }
+
+        func close(discard: Bool) {
+            handle.closeFile()
+            if discard || cancelled || isCancelled() {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
     }
 
@@ -294,7 +437,8 @@ enum RNPBackend {
         armored: Bool,
         addSignature: Bool,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)?
+        passphraseForKey: ((Key) -> String?)?,
+        isCancelled: CancellationCheck? = nil
     ) throws {
         let recipientKeys = keys.compactMap { key -> Key? in
             guard key.capabilities.canEncrypt, let publicKey = key.publicKey else { return nil }
@@ -309,9 +453,10 @@ enum RNPBackend {
         }
 
         try withFFI(keys: keys, passphraseForKey: passphraseForKey) { ffi in
-            let input = try makeInput(fromPath: inputPath)
+            try checkCancellation(isCancelled)
+            let input = try makeInput(fromPath: inputPath, isCancelled: isCancelled)
             defer { _ = rnp_input_destroy(input) }
-            let output = try makeOutput(toPath: outputPath)
+            let output = try makeOutput(toPath: outputPath, isCancelled: isCancelled)
             defer { _ = rnp_output_destroy(output) }
 
             var operation: OpaquePointer?
@@ -334,7 +479,9 @@ enum RNPBackend {
             }
 
             try check(rnp_op_encrypt_set_armor(operation, armored), context: "set encryption armor")
-            try check(rnp_op_encrypt_execute(operation), context: "encrypt file")
+            let executeResult = rnp_op_encrypt_execute(operation)
+            try checkCancellation(isCancelled)
+            try check(executeResult, context: "encrypt file")
         }
     }
 
@@ -344,14 +491,18 @@ enum RNPBackend {
         inputPath: String,
         outputPath: String,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)?
+        passphraseForKey: ((Key) -> String?)?,
+        isCancelled: CancellationCheck? = nil
     ) throws {
         try withFFI(keys: keys, passphraseForKey: passphraseForKey) { ffi in
-            let input = try makeInput(fromPath: inputPath)
+            try checkCancellation(isCancelled)
+            let input = try makeInput(fromPath: inputPath, isCancelled: isCancelled)
             defer { _ = rnp_input_destroy(input) }
-            let output = try makeOutput(toPath: outputPath)
+            let output = try makeOutput(toPath: outputPath, isCancelled: isCancelled)
             defer { _ = rnp_output_destroy(output) }
-            try check(rnp_decrypt(ffi, input, output), context: "decrypt file")
+            let executeResult = rnp_decrypt(ffi, input, output)
+            try checkCancellation(isCancelled)
+            try check(executeResult, context: "decrypt file")
         }
     }
 
@@ -367,12 +518,14 @@ enum RNPBackend {
         inputPath: String,
         outputPath: String,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)?
+        passphraseForKey: ((Key) -> String?)?,
+        isCancelled: CancellationCheck? = nil
     ) throws -> String? {
         try withFFI(keys: keys, passphraseForKey: passphraseForKey) { ffi in
-            let input = try makeInput(fromPath: inputPath)
+            try checkCancellation(isCancelled)
+            let input = try makeInput(fromPath: inputPath, isCancelled: isCancelled)
             defer { _ = rnp_input_destroy(input) }
-            let output = try makeOutput(toPath: outputPath)
+            let output = try makeOutput(toPath: outputPath, isCancelled: isCancelled)
             defer { _ = rnp_output_destroy(output) }
 
             var operation: OpaquePointer?
@@ -384,6 +537,7 @@ enum RNPBackend {
 
             _ = rnp_op_verify_set_flags(operation, UInt32(RNP_VERIFY_IGNORE_SIGS_ON_DECRYPT))
             let executeResult = rnp_op_verify_execute(operation)
+            try checkCancellation(isCancelled)
 
             // A decrypted message that is ALSO signed can report signature-related
             // verdicts; those are not decryption failures. Only genuine decrypt/key
@@ -409,14 +563,16 @@ enum RNPBackend {
         inputPath: String,
         signaturePath: String?,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)? = nil
+        passphraseForKey: ((Key) -> String?)? = nil,
+        isCancelled: CancellationCheck? = nil
     ) throws -> [VerifiedSignature] {
         try withFFI(keys: keys, passphraseForKey: passphraseForKey) { ffi in
-            let input = try makeInput(fromPath: inputPath)
+            try checkCancellation(isCancelled)
+            let input = try makeInput(fromPath: inputPath, isCancelled: isCancelled)
             defer { _ = rnp_input_destroy(input) }
 
             if let signaturePath {
-                let signatureInput = try makeInput(fromPath: signaturePath)
+                let signatureInput = try makeInput(fromPath: signaturePath, isCancelled: isCancelled)
                 defer { _ = rnp_input_destroy(signatureInput) }
 
                 var operation: OpaquePointer?
@@ -427,6 +583,7 @@ enum RNPBackend {
                 defer { if let operation { _ = rnp_op_verify_destroy(operation) } }
 
                 let executeResult = rnp_op_verify_execute(operation)
+                try checkCancellation(isCancelled)
                 let signatures = try collectSignatures(from: operation)
 
                 // Tolerate per-signature verdicts so callers get a typed status;
@@ -459,6 +616,7 @@ enum RNPBackend {
             // signature verified rather than reported as unsigned. The
             // RNP_ERROR_DECRYPT_FAILED tolerance below covers the no-key case.
             let executeResult = rnp_op_verify_execute(operation)
+            try checkCancellation(isCancelled)
             let signatures = try collectSignatures(from: operation)
 
             // Mirrors inspectInline's tolerance list.
@@ -484,16 +642,18 @@ enum RNPBackend {
         detached: Bool,
         armored: Bool,
         using keys: [Key],
-        passphraseForKey: ((Key) -> String?)?
+        passphraseForKey: ((Key) -> String?)?,
+        isCancelled: CancellationCheck? = nil
     ) throws {
         guard let signingKey = keys.first(where: { $0.isSecret && $0.capabilities.canSign }) else {
             throw RNPError.missingSigningKey
         }
 
         try withFFI(keys: keys, passphraseForKey: passphraseForKey) { ffi in
-            let input = try makeInput(fromPath: inputPath)
+            try checkCancellation(isCancelled)
+            let input = try makeInput(fromPath: inputPath, isCancelled: isCancelled)
             defer { _ = rnp_input_destroy(input) }
-            let output = try makeOutput(toPath: outputPath)
+            let output = try makeOutput(toPath: outputPath, isCancelled: isCancelled)
             defer { _ = rnp_output_destroy(output) }
 
             var operation: OpaquePointer?
@@ -511,7 +671,9 @@ enum RNPBackend {
             try check(rnp_op_sign_add_signature(operation, handle, nil), context: "add signing key")
             try check(rnp_op_sign_set_hash(operation, "SHA256"), context: "set sign hash")
             try check(rnp_op_sign_set_armor(operation, armored), context: "set sign armor")
-            try check(rnp_op_sign_execute(operation), context: "sign file")
+            let executeResult = rnp_op_sign_execute(operation)
+            try checkCancellation(isCancelled)
+            try check(executeResult, context: "sign file")
         }
     }
 
@@ -1272,16 +1434,55 @@ enum RNPBackend {
 
     /// Creates an RNP input that streams directly from a file path, so librnp reads
     /// the file in bounded internal buffers instead of loading it into memory.
-    private static func makeInput(fromPath path: String) throws -> OpaquePointer? {
+    private static func makeInput(
+        fromPath path: String,
+        isCancelled: CancellationCheck? = nil
+    ) throws -> OpaquePointer? {
         var input: OpaquePointer?
+        if let isCancelled {
+            let context = try CancellableInputContext(path: path, isCancelled: isCancelled)
+            let opaqueContext = Unmanaged.passRetained(context).toOpaque()
+            let result = rnp_input_from_callback(
+                &input,
+                rnpCancellableInputReader,
+                rnpCancellableInputCloser,
+                opaqueContext
+            )
+            if result != RNP_SUCCESS {
+                Unmanaged<CancellableInputContext>.fromOpaque(opaqueContext).release()
+                try check(result, context: "create cancellable RNP input from path")
+            }
+            return input
+        }
+
         try check(rnp_input_from_path(&input, path), context: "create RNP input from path")
         return input
     }
 
     /// Creates an RNP output that streams directly to a file path, so librnp writes
     /// the result in bounded internal buffers instead of accumulating it in memory.
-    private static func makeOutput(toPath path: String) throws -> OpaquePointer? {
+    private static func makeOutput(
+        toPath path: String,
+        isCancelled: CancellationCheck? = nil
+    ) throws -> OpaquePointer? {
         var output: OpaquePointer?
+        if let isCancelled {
+            let context = try CancellableOutputContext(path: path, isCancelled: isCancelled)
+            let opaqueContext = Unmanaged.passRetained(context).toOpaque()
+            let result = rnp_output_to_callback(
+                &output,
+                rnpCancellableOutputWriter,
+                rnpCancellableOutputCloser,
+                opaqueContext
+            )
+            if result != RNP_SUCCESS {
+                let retainedContext = Unmanaged<CancellableOutputContext>.fromOpaque(opaqueContext).takeRetainedValue()
+                retainedContext.close(discard: true)
+                try check(result, context: "create cancellable RNP output to path")
+            }
+            return output
+        }
+
         try check(
             rnp_output_to_file(&output, path, UInt32(RNP_OUTPUT_FILE_OVERWRITE)),
             context: "create RNP output to path"
@@ -1296,6 +1497,12 @@ enum RNPBackend {
         var output: OpaquePointer?
         try check(rnp_output_to_null(&output), context: "create RNP null output")
         return output
+    }
+
+    private static func checkCancellation(_ isCancelled: CancellationCheck?) throws {
+        if isCancelled?() == true {
+            throw CancellationError()
+        }
     }
 
     private static func outputData(_ output: OpaquePointer?) throws -> Data {

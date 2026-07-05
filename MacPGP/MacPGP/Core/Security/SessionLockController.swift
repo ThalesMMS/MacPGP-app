@@ -73,7 +73,7 @@ final class SessionLockController {
                 self.lock()
             }
         } else {
-            DispatchQueue.main.sync {
+            DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.lock()
                 }

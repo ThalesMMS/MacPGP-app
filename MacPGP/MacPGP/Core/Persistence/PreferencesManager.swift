@@ -60,7 +60,7 @@ final class PreferencesManager {
             guard let rawValue = defaults.string(forKey: Keys.defaultKeyAlgorithm),
                   let algorithm = KeyAlgorithm(rawValue: rawValue),
                   [.rsa, .ecdsa, .eddsa].contains(algorithm) else {
-                return .rsa
+                return .eddsa
             }
             return algorithm
         }
@@ -296,7 +296,6 @@ final class PreferencesManager {
     /// Applies a language preference to the app by setting the `AppleLanguages` user default.
     private func applyLanguage(_ language: AppLanguage) {
         defaults.set([language.rawValue], forKey: "AppleLanguages")
-        defaults.synchronize()
     }
 
     private init() {
@@ -364,12 +363,12 @@ final class PreferencesManager {
         applyLanguage(selectedAppLanguage)
     }
 
-    /// Ensures an algorithm is supported, defaulting to RSA if not.
+    /// Ensures an algorithm is supported, defaulting to EdDSA if not.
     /// - Parameters:
     ///   - algorithm: The algorithm to validate.
-    /// - Returns: The provided algorithm if it is one of the supported algorithms (RSA, ECDSA, or EDDSA), otherwise `.rsa`.
+    /// - Returns: The provided algorithm if it is one of the supported algorithms (RSA, ECDSA, or EDDSA), otherwise `.eddsa`.
     private static func normalizedDefaultKeyAlgorithm(_ algorithm: KeyAlgorithm) -> KeyAlgorithm {
-        [.rsa, .ecdsa, .eddsa].contains(algorithm) ? algorithm : .rsa
+        [.rsa, .ecdsa, .eddsa].contains(algorithm) ? algorithm : .eddsa
     }
 }
 

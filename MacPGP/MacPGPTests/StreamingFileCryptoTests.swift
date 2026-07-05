@@ -55,6 +55,29 @@ struct StreamingFileCryptoTests {
         return Int64(values?.fileSize ?? 0)
     }
 
+    private final class CancellationProbe: @unchecked Sendable {
+        private let lock = NSLock()
+        private let cancelAfterChecks: Int
+        private var checks = 0
+
+        init(cancelAfterChecks: Int) {
+            self.cancelAfterChecks = cancelAfterChecks
+        }
+
+        func isCancelled() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            checks += 1
+            return checks > cancelAfterChecks
+        }
+
+        var checkCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return checks
+        }
+    }
+
     // MARK: - Auto-detect streaming decryption
 
     @Test("Auto-detect file decryption attributes the correct key among several")
@@ -132,6 +155,56 @@ struct StreamingFileCryptoTests {
 
         #expect(foundKey.fingerprint == bob.fingerprint)
         #expect(try Data(contentsOf: outputURL) == payload)
+    }
+
+    // MARK: - Cancellable streaming
+
+    @Test("RNP file encryption cancellation predicate interrupts streaming")
+    func testRNPEncryptFileCancellationInterruptsStreaming() throws {
+        let (keyring, _, _, _, alice, bob) = makeEnvironment()
+
+        var payload = Data(count: 8 * 1024 * 1024)
+        payload.withUnsafeMutableBytes { buffer in
+            if let base = buffer.baseAddress { arc4random_buf(base, buffer.count) }
+        }
+
+        let plainFile = try writeTempFile(payload, ext: "bin")
+        let outputFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cancelled-stream-\(UUID().uuidString).gpg")
+        let probe = CancellationProbe(cancelAfterChecks: 3)
+        defer { cleanup(keyring, [alice, bob], [plainFile, outputFile]) }
+
+        #expect(throws: CancellationError.self) {
+            try RNP.encryptFile(
+                inputPath: plainFile.path,
+                outputPath: outputFile.path,
+                armored: false,
+                addSignature: false,
+                using: [bob.rawKey],
+                isCancelled: probe.isCancelled
+            )
+        }
+        #expect(probe.checkCount > 3)
+        #expect(FileManager.default.fileExists(atPath: outputFile.path) == false)
+    }
+
+    @Test("Try-decrypt file attribution does not guess a key without a fingerprint match")
+    func testTryDecryptFileAttributionDoesNotGuessMissingFingerprint() throws {
+        let (keyring, _, _, _, alice, bob) = makeEnvironment()
+        defer { cleanup(keyring, [alice, bob], []) }
+        let candidates = KeyringDecryptionCandidates([
+            (model: alice, key: alice.rawKey),
+            (model: bob, key: bob.rawKey)
+        ])
+
+        let attributed = try candidates.model(forUsedFingerprint: bob.fingerprint.lowercased())
+        #expect(attributed.fingerprint == bob.fingerprint)
+        #expect(throws: OperationError.self) {
+            _ = try candidates.model(forUsedFingerprint: nil)
+        }
+        #expect(throws: OperationError.self) {
+            _ = try candidates.model(forUsedFingerprint: String(repeating: "A", count: 40))
+        }
     }
 
     // MARK: - Path-based verification

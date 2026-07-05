@@ -1,18 +1,9 @@
 import Foundation
-import RNPKit
 
 /// Signing orchestration service.
 ///
 /// Responsibility boundary: signing-only operations (cleartext/attached/detached), plus a small
 /// backward-compatible facade that forwards verification entry points to `VerificationService`.
-
-private struct SigningKeySnapshot: @unchecked Sendable {
-    let rawKey: Key
-    let shortKeyID: String
-    let isSecret: Bool
-    let isRevoked: Bool
-    let isExpired: Bool
-}
 
 internal final class SigningService {
     private let verificationService: VerificationService
@@ -25,65 +16,25 @@ internal final class SigningService {
         self.verificationService = VerificationService(keyringService: keyringService)
     }
 
-    private func signingSnapshot(for key: PGPKeyModel) throws -> SigningKeySnapshot {
-        guard let rawKey = keyringService.rawKey(for: key) else {
-            throw OperationError.keyNotFound(keyID: key.shortKeyID)
-        }
-
+    private func signingMaterial(for key: PGPKeyModel) throws -> KeyringSigningMaterial {
         // Capture expiration against the current time at operation start, not the
         // value cached when the model was built.
-        return SigningKeySnapshot(
-            rawKey: rawKey,
-            shortKeyID: key.shortKeyID,
-            isSecret: rawKey.isSecret,
-            isRevoked: key.isRevoked,
-            isExpired: key.isExpired(asOf: clock.now)
-        )
+        try keyringService.signingMaterial(for: key, asOf: clock.now)
     }
 
     nonisolated private static func signData(
         _ data: Data,
-        using snapshot: SigningKeySnapshot,
+        using material: KeyringSigningMaterial,
         passphrase: String,
         detached: Bool,
         armored: Bool
     ) throws -> Data {
-        guard snapshot.isSecret else {
-            throw OperationError.noSecretKey
-        }
-
-        if snapshot.isRevoked {
-            throw OperationError.keyRevoked
-        }
-        if snapshot.isExpired {
-            throw OperationError.keyExpired
-        }
-
-        do {
-            var signedData = try RNP.sign(
-                data,
-                detached: detached,
-                using: [snapshot.rawKey],
-                passphraseForKey: { _ in passphrase }
-            )
-
-            if armored {
-                let armorType: PGPArmorType = detached ? .signature : .message
-                let armoredString = try Armor.armored(signedData, as: armorType)
-                signedData = armoredString.data(using: .utf8) ?? signedData
-            }
-
-            return signedData
-        } catch RNPError.invalidPassphrase {
-            throw OperationError.invalidPassphrase
-        } catch {
-            throw OperationError.signingFailed(underlying: error)
-        }
+        try material.signData(data, passphrase: passphrase, detached: detached, armored: armored)
     }
 
     nonisolated private static func signMessage(
         _ message: String,
-        using snapshot: SigningKeySnapshot,
+        using material: KeyringSigningMaterial,
         passphrase: String,
         cleartext: Bool,
         detached: Bool,
@@ -97,35 +48,13 @@ internal final class SigningService {
             // Use librnp's native cleartext signing so dash-escaping and
             // line-ending normalization follow the OpenPGP canonical rules
             // instead of being assembled by hand.
-            guard snapshot.isSecret else {
-                throw OperationError.noSecretKey
-            }
-            if snapshot.isRevoked {
-                throw OperationError.keyRevoked
-            }
-            if snapshot.isExpired {
-                throw OperationError.keyExpired
-            }
-
-            do {
-                let signed = try RNP.signCleartext(
-                    messageData,
-                    using: [snapshot.rawKey],
-                    passphraseForKey: { _ in passphrase }
-                )
-                return String(data: signed, encoding: .utf8) ?? ""
-            } catch RNPError.invalidPassphrase {
-                throw OperationError.invalidPassphrase
-            } catch let error as OperationError {
-                throw error
-            } catch {
-                throw OperationError.signingFailed(underlying: error)
-            }
+            let signed = try material.signCleartext(messageData, passphrase: passphrase)
+            return String(data: signed, encoding: .utf8) ?? ""
         }
 
         let signedData = try signData(
             messageData,
-            using: snapshot,
+            using: material,
             passphrase: passphrase,
             detached: detached,
             armored: armored
@@ -143,42 +72,23 @@ internal final class SigningService {
     nonisolated private static func performStreamingSigning(
         inputPath: String,
         outputPath: String,
-        using snapshot: SigningKeySnapshot,
+        using material: KeyringSigningMaterial,
         passphrase: String,
         detached: Bool,
         armored: Bool
     ) throws {
-        guard snapshot.isSecret else {
-            throw OperationError.noSecretKey
-        }
-        if snapshot.isRevoked {
-            throw OperationError.keyRevoked
-        }
-        if snapshot.isExpired {
-            throw OperationError.keyExpired
-        }
-
-        do {
-            try RNP.signFile(
-                inputPath: inputPath,
-                outputPath: outputPath,
-                detached: detached,
-                armored: armored,
-                using: [snapshot.rawKey],
-                passphraseForKey: { _ in passphrase }
-            )
-        } catch RNPError.invalidPassphrase {
-            throw OperationError.invalidPassphrase
-        } catch let error as OperationError {
-            throw error
-        } catch {
-            throw OperationError.signingFailed(underlying: error)
-        }
+        try material.signFile(
+            inputPath: inputPath,
+            outputPath: outputPath,
+            passphrase: passphrase,
+            detached: detached,
+            armored: armored
+        )
     }
 
     nonisolated private static func signFile(
         _ file: URL,
-        using snapshot: SigningKeySnapshot,
+        using material: KeyringSigningMaterial,
         passphrase: String,
         detached: Bool,
         outputURL: URL?,
@@ -203,7 +113,7 @@ internal final class SigningService {
                 try performStreamingSigning(
                     inputPath: inputScoped.path,
                     outputPath: tempPath,
-                    using: snapshot,
+                    using: material,
                     passphrase: passphrase,
                     detached: detached,
                     armored: armored
@@ -220,10 +130,10 @@ internal final class SigningService {
         detached: Bool = false,
         armored: Bool = true
     ) throws -> Data {
-        let snapshot = try signingSnapshot(for: key)
+        let material = try signingMaterial(for: key)
         return try Self.signData(
             data,
-            using: snapshot,
+            using: material,
             passphrase: passphrase,
             detached: detached,
             armored: armored
@@ -238,10 +148,10 @@ internal final class SigningService {
         detached: Bool = false,
         armored: Bool = true
     ) throws -> String {
-        let snapshot = try signingSnapshot(for: key)
+        let material = try signingMaterial(for: key)
         return try Self.signMessage(
             message,
-            using: snapshot,
+            using: material,
             passphrase: passphrase,
             cleartext: cleartext,
             detached: detached,
@@ -257,12 +167,12 @@ internal final class SigningService {
         detached: Bool = false,
         armored: Bool = true
     ) async throws -> String {
-        let snapshot = try signingSnapshot(for: key)
+        let material = try signingMaterial(for: key)
 
         return try await Task.detached(priority: .userInitiated) {
             try Self.signMessage(
                 message,
-                using: snapshot,
+                using: material,
                 passphrase: passphrase,
                 cleartext: cleartext,
                 detached: detached,
@@ -279,10 +189,10 @@ internal final class SigningService {
         outputURL: URL? = nil,
         armored: Bool = true
     ) throws -> URL {
-        let snapshot = try signingSnapshot(for: key)
+        let material = try signingMaterial(for: key)
         return try Self.signFile(
             file,
-            using: snapshot,
+            using: material,
             passphrase: passphrase,
             detached: detached,
             outputURL: outputURL,
@@ -299,12 +209,12 @@ internal final class SigningService {
         armored: Bool = true,
         commitGate: FileCommitGate? = nil
     ) async throws -> URL {
-        let snapshot = try signingSnapshot(for: key)
+        let material = try signingMaterial(for: key)
 
         return try await Task.detached(priority: .userInitiated) {
             try Self.signFile(
                 file,
-                using: snapshot,
+                using: material,
                 passphrase: passphrase,
                 detached: detached,
                 outputURL: outputURL,
