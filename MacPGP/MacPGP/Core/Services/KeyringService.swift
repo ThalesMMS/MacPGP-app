@@ -42,6 +42,10 @@ final class KeyringService {
     private(set) var keys: [PGPKeyModel] = []
     private(set) var isLoading = false
     private(set) var lastError: OperationError?
+    /// Set when the last `loadKeys()` failed. While set, every keyring mutation
+    /// is refused so the empty in-memory set can never be committed over the
+    /// keys that are still on disk (issue #168).
+    private(set) var loadError: OperationError?
 
     private let persistence: any KeyringPersisting
     private let passphraseDeleter: any KeyPassphraseDeleting
@@ -56,6 +60,7 @@ final class KeyringService {
         self.persistence = persistence
         self.passphraseDeleter = passphraseDeleter
         self.autoSaveProvider = autoSave
+        persistence.recoverInterruptedCommit()
         loadKeys()
     }
 
@@ -65,20 +70,34 @@ final class KeyringService {
 
         do {
             rawKeys = try persistence.loadKeys()
+            loadError = nil
             if persistence.shouldSyncSharedContainer {
                 syncLoadedKeysToSharedContainer()
             }
             reloadKeysWithVerificationStatus()
         } catch {
-            lastError = .persistenceError(underlying: error)
-            keys = []
+            let failure = OperationError.persistenceError(underlying: error)
+            lastError = failure
+            loadError = failure
+            // Show whatever is still readable so keys can be used and exported,
+            // but never committed: loadError keeps every mutation blocked.
+            rawKeys = (try? persistence.loadKeysForRecovery()) ?? []
+            reloadKeysWithVerificationStatus()
+            NSLog("[KeyringService] Keyring failed to load; mutations are blocked until a reload succeeds: \(error.localizedDescription)")
         }
 
         isLoading = false
     }
 
     func saveKeys() throws {
+        try ensureKeyringLoaded()
         try persistence.saveKeys(rawKeys)
+    }
+
+    private func ensureKeyringLoaded() throws {
+        guard loadError == nil else {
+            throw OperationError.persistenceError(underlying: KeyringTransactionError.keyringNotLoaded)
+        }
     }
 
     /// Commits a proposed raw-key set transactionally (issue #144): when
@@ -88,6 +107,7 @@ final class KeyringService {
     /// When auto-save is off, the proposed set becomes the in-memory working copy
     /// and is persisted later by an explicit `saveKeys()`.
     private func commit(_ proposed: [Key]) throws {
+        try ensureKeyringLoaded()
         if autoSaveProvider() {
             try persistence.saveKeys(proposed)
         }
@@ -95,12 +115,12 @@ final class KeyringService {
         reloadKeysWithVerificationStatus()
     }
 
-    private func merge(_ key: Key, into keys: inout [Key]) {
+    /// Adds `key`, or merges it into the existing key with the same fingerprint so
+    /// new revocations, expiration updates, user IDs and subkeys are kept (issue
+    /// #169). Merging never drops existing secret material.
+    private func merge(_ key: Key, into keys: inout [Key]) throws {
         if let existingIndex = keys.firstIndex(where: { $0.fingerprint == key.fingerprint }) {
-            // Never downgrade an existing secret key to a public-only import.
-            if key.isSecret && !keys[existingIndex].isSecret {
-                keys[existingIndex] = key
-            }
+            keys[existingIndex] = try RNPKeyMaterialOperations.merge(keys[existingIndex], with: key)
         } else {
             keys.append(key)
         }
@@ -108,8 +128,31 @@ final class KeyringService {
 
     func addKey(_ key: Key) throws {
         var proposed = rawKeys
-        merge(key, into: &proposed)
+        try merge(key, into: &proposed)
         try commit(proposed)
+    }
+
+    /// Merges keyserver material for `keyModel` into the keyring. Only the key
+    /// with the same fingerprint is used; anything else in `data` is ignored.
+    /// Returns `true` when the stored key changed and `false` when it was
+    /// already up to date (issue #169).
+    func applyRefreshedKey(_ keyModel: PGPKeyModel, from data: Data) throws -> Bool {
+        guard let current = rawKeyMatching(keyModel) else {
+            throw OperationError.keyNotFound(keyID: keyModel.shortKeyID)
+        }
+        guard let incoming = try persistence.importKey(from: data)
+            .first(where: { $0.fingerprint == keyModel.fingerprint }) else {
+            throw OperationError.invalidKeyData
+        }
+
+        var proposed = rawKeys
+        try merge(incoming, into: &proposed)
+        guard proposed.first(where: { $0.fingerprint == keyModel.fingerprint }) != current else {
+            return false
+        }
+
+        try commit(proposed)
+        return true
     }
 
     func replaceKey(_ key: Key) throws {
@@ -133,7 +176,7 @@ final class KeyringService {
     private func addKeys(_ newKeys: [Key]) throws -> [PGPKeyModel] {
         var proposed = rawKeys
         for key in newKeys {
-            merge(key, into: &proposed)
+            try merge(key, into: &proposed)
         }
         try commit(proposed)
 

@@ -142,7 +142,8 @@ final class RevocationService {
             isProcessing = false
         }
 
-        guard let identifier = SigningService.extractIssuerKeyID(from: data), !identifier.isEmpty else {
+        // Prefer the issuer fingerprint over the 64-bit key ID (issue #181).
+        guard let identifier = OpenPGPPacketParser.extractIssuer(from: data)?.preferredIdentifier, !identifier.isEmpty else {
             let error = OperationError.keyImportFailed(underlying: nil)
             lastError = error
             throw error

@@ -145,6 +145,46 @@ struct KeychainManagerTests {
         #expect(capturedBytesAfterWrite == Array(repeating: 0, count: passphrase.utf8.count))
     }
 
+    @Test("a failed overwrite keeps the previously stored passphrase (#174)")
+    func failedOverwriteKeepsPreviousPassphrase() throws {
+        let secItem = InMemorySecItemClient()
+        let manager = KeychainManager(serviceName: makeServiceName(), secItem: secItem, allowsLegacyFallbackForNewWrites: false)
+        let keyID = "overwrite-\(UUID().uuidString)"
+
+        try manager.storePassphrase("old-passphrase", forKeyID: keyID)
+
+        secItem.failingWriteStatus = errSecInteractionNotAllowed
+        #expect(throws: OperationError.self) { try manager.storePassphrase("new-passphrase", forKeyID: keyID) }
+
+        secItem.failingWriteStatus = nil
+        #expect(try manager.retrievePassphrase(forKeyID: keyID) == "old-passphrase")
+    }
+
+    @Test("storing again replaces the passphrase in place (#174)")
+    func storingAgainReplacesPassphrase() throws {
+        let secItem = InMemorySecItemClient()
+        let manager = KeychainManager(serviceName: makeServiceName(), secItem: secItem, allowsLegacyFallbackForNewWrites: false)
+        let keyID = "replace-\(UUID().uuidString)"
+
+        try manager.storePassphrase("first", forKeyID: keyID)
+        try manager.storePassphrase("second", forKeyID: keyID)
+
+        #expect(try manager.retrievePassphrase(forKeyID: keyID) == "second")
+    }
+
+    @Test("new passphrases are only accessible on this device (#174)")
+    func newPassphrasesAreThisDeviceOnly() throws {
+        let secItem = InMemorySecItemClient()
+        let manager = KeychainManager(serviceName: makeServiceName(), secItem: secItem, allowsLegacyFallbackForNewWrites: false)
+        let keyID = "accessibility-\(UUID().uuidString)"
+
+        try manager.storePassphrase("first", forKeyID: keyID)
+        #expect(secItem.lastWrittenAccessibility == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+
+        try manager.storePassphrase("second", forKeyID: keyID)
+        #expect(secItem.lastWrittenAccessibility == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+    }
+
     private func makeGeneratedKey() -> PGPKeyModel {
         let generator = KeyGenerator()
         generator.keyAlgorithm = .RSA
@@ -328,10 +368,81 @@ private final class PassphraseDataCaptureSecItemClient: SecItemClient, @unchecke
     }
 
     func update(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-        errSecSuccess
+        // Matches copyMatching: no item exists yet, so writes fall through to add.
+        errSecItemNotFound
     }
 
     func delete(_ query: CFDictionary) -> OSStatus {
         errSecItemNotFound
+    }
+}
+
+/// Minimal in-memory Keychain keyed by (Data Protection flag, account).
+private final class InMemorySecItemClient: SecItemClient, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String: Data] = [:]
+    private var _failingWriteStatus: OSStatus?
+    private var _lastWrittenAccessibility: String?
+
+    var failingWriteStatus: OSStatus? {
+        get { lock.lock(); defer { lock.unlock() }; return _failingWriteStatus }
+        set { lock.lock(); _failingWriteStatus = newValue; lock.unlock() }
+    }
+
+    var lastWrittenAccessibility: String? {
+        lock.lock(); defer { lock.unlock() }
+        return _lastWrittenAccessibility
+    }
+
+    private func itemKey(_ query: NSDictionary) -> String {
+        let usesDataProtection = (query[kSecUseDataProtectionKeychain as String] as? Bool) == true
+        return "\(usesDataProtection):\(query[kSecAttrAccount as String] as? String ?? "")"
+    }
+
+    private func copyValue(_ attributes: NSDictionary) -> Data? {
+        guard let value = attributes[kSecValueData as String] as? NSData else { return nil }
+        return Data(bytes: value.bytes, count: value.length)
+    }
+
+    func add(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
+        let dict = attributes as NSDictionary
+        lock.lock(); defer { lock.unlock() }
+        if let status = _failingWriteStatus { return status }
+        let key = itemKey(dict)
+        guard items[key] == nil else { return errSecDuplicateItem }
+        items[key] = copyValue(dict)
+        _lastWrittenAccessibility = dict[kSecAttrAccessible as String] as? String
+        return errSecSuccess
+    }
+
+    func copyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
+        let dict = query as NSDictionary
+        lock.lock(); defer { lock.unlock() }
+        guard let value = items[itemKey(dict)] else { return errSecItemNotFound }
+        if (dict[kSecReturnData as String] as? Bool) == true {
+            result?.pointee = value as CFData
+        }
+        return errSecSuccess
+    }
+
+    func update(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
+        let key = itemKey(query as NSDictionary)
+        let attributes = attributesToUpdate as NSDictionary
+        lock.lock(); defer { lock.unlock() }
+        if let status = _failingWriteStatus { return status }
+        guard items[key] != nil else { return errSecItemNotFound }
+        if let value = copyValue(attributes) {
+            items[key] = value
+        }
+        if let accessibility = attributes[kSecAttrAccessible as String] as? String {
+            _lastWrittenAccessibility = accessibility
+        }
+        return errSecSuccess
+    }
+
+    func delete(_ query: CFDictionary) -> OSStatus {
+        let key = itemKey(query as NSDictionary)
+        lock.lock(); defer { lock.unlock() }
+        return items.removeValue(forKey: key) == nil ? errSecItemNotFound : errSecSuccess
     }
 }

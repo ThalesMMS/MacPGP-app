@@ -1,12 +1,15 @@
 import Foundation
 
 public enum RNP {
-    public static func readKeys(from data: Data) throws -> [Key] {
-        try RNPBackend.readKeys(from: data)
+    /// Reads keys from `data`. With `permissive` (the default, for user-supplied
+    /// material) packets librnp cannot parse are skipped; otherwise they fail
+    /// the read.
+    public static func readKeys(from data: Data, permissive: Bool = true) throws -> [Key] {
+        try RNPBackend.readKeys(from: data, permissive: permissive)
     }
 
-    public static func readKeys(fromPath path: String) throws -> [Key] {
-        try readKeys(from: Data(contentsOf: URL(fileURLWithPath: path)))
+    public static func readKeys(fromPath path: String, permissive: Bool = true) throws -> [Key] {
+        try readKeys(from: Data(contentsOf: URL(fileURLWithPath: path)), permissive: permissive)
     }
 
     public static func encrypt(
@@ -36,6 +39,11 @@ public enum RNP {
                 using: keys,
                 passphraseForKey: passphraseForKey
             )
+            if let protection = inspection.protection,
+               protection.mode != "none",
+               !protection.isIntegrityVerified {
+                throw RNPError.missingIntegrityProtection
+            }
             guard let outputData = inspection.outputData else {
                 throw RNPError.missingDecryptedOutput
             }

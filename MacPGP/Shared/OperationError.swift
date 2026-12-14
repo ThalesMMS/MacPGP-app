@@ -7,6 +7,7 @@ nonisolated enum OperationError: LocalizedError {
     case passphraseRequired
     case encryptionFailed(underlying: Error?)
     case decryptionFailed(underlying: Error?)
+    case integrityProtectionMissing
     case signingFailed(underlying: Error?)
     case verificationFailed(underlying: Error?)
     case keyGenerationFailed(underlying: Error?)
@@ -52,6 +53,8 @@ nonisolated enum OperationError: LocalizedError {
             } else {
                 return NSLocalizedString("error.decryption_failed.description", comment: "Error description when decryption fails without specific details")
             }
+        case .integrityProtectionMissing:
+            return NSLocalizedString("error.integrity_protection_missing.description", comment: "Error description when an encrypted message has no integrity protection")
         case .signingFailed(let error):
             if let error = error {
                 return String(format: NSLocalizedString("error.signing_failed.description_with_details", comment: "Error description when signing fails with underlying error details"), error.localizedDescription)
@@ -143,6 +146,8 @@ nonisolated enum OperationError: LocalizedError {
             return NSLocalizedString("error.encryption_failed.recovery", comment: "Recovery suggestion when encryption fails")
         case .decryptionFailed:
             return NSLocalizedString("error.decryption_failed.recovery", comment: "Recovery suggestion when decryption fails")
+        case .integrityProtectionMissing:
+            return NSLocalizedString("error.integrity_protection_missing.recovery", comment: "Recovery suggestion when an encrypted message has no integrity protection")
         case .signingFailed:
             return NSLocalizedString("error.signing_failed.recovery", comment: "Recovery suggestion when signing fails")
         case .verificationFailed:
@@ -214,6 +219,8 @@ nonisolated enum OperationError: LocalizedError {
             } else {
                 return NSLocalizedString("error.decryption_failed.reason", comment: "Failure reason when decryption fails without specific details")
             }
+        case .integrityProtectionMissing:
+            return NSLocalizedString("error.integrity_protection_missing.reason", comment: "Failure reason when an encrypted message has no integrity protection")
         case .signingFailed(let error):
             if let error = error {
                 return String(format: NSLocalizedString("error.signing_failed.reason_with_details", comment: "Failure reason when signing fails with underlying error details"), error.localizedDescription)
@@ -301,6 +308,9 @@ extension OperationError {
         }
         if case RNPError.invalidPassphrase = error {
             return .invalidPassphrase
+        }
+        if case RNPError.missingIntegrityProtection = error {
+            return .integrityProtectionMissing
         }
         return .unknownError(message: error.localizedDescription)
     }

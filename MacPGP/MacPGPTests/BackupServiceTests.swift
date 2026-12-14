@@ -30,9 +30,9 @@ struct BackupServiceTests {
         #expect(!encryptedData.isEmpty)
         #expect(encryptedData != testData)
 
-        // Verify encryption header (new backups use the self-describing V2 envelope)
+        // Verify encryption header (new backups use the self-describing V3 envelope)
         if let header = String(data: encryptedData.prefix(14), encoding: .utf8) {
-            #expect(header == "MACPGP-ENC-V2\n")
+            #expect(header == "MACPGP-ENC-V3\n")
         }
     }
 
@@ -496,10 +496,10 @@ struct BackupServiceTests {
         #expect(viewModel.successMessage != nil)
         #expect(FileManager.default.fileExists(atPath: backupFile.path))
 
-        // Verify backup is encrypted (new backups use the self-describing V2 envelope)
+        // Verify backup is encrypted (new backups use the self-describing V3 envelope)
         let backupData = try Data(contentsOf: backupFile)
         if let header = String(data: backupData.prefix(14), encoding: .utf8) {
-            #expect(header == "MACPGP-ENC-V2\n")
+            #expect(header == "MACPGP-ENC-V3\n")
         }
 
         // Cleanup

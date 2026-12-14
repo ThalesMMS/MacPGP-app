@@ -148,7 +148,7 @@ struct KeyServerSecurityTests {
         let service = makeService()
 
         await #expect(throws: KeyServerError.self) {
-            _ = try await service.refreshKey(fingerprint: "ABCD1234", from: insecureServer(allowInsecure: false))
+            _ = try await service.fetchValidatedKey(matching: "ABCD1234ABCD1234ABCD1234ABCD1234ABCD1234", from: insecureServer(allowInsecure: false))
         }
 
         #expect(KeyServerSecurityMockURLProtocol.requestCount == 0)

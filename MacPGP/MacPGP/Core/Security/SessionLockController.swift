@@ -36,10 +36,20 @@ final class SessionLockController {
         NSApplication.willTerminateNotification
     ]
 
+    /// Posted by the system on the distributed center when the screen locks (Lock
+    /// Screen, ⌃⌘Q, hot corner). None of the workspace notifications above fire
+    /// for a screen lock unless the display also sleeps (issue #170).
+    static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
+
+    static let distributedTriggerNames: [Notification.Name] = [
+        screenLockedNotification
+    ]
+
     init(
         cache: PassphraseCache? = nil,
         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
         appNotificationCenter: NotificationCenter = NotificationCenter.default,
+        distributedNotificationCenter: NotificationCenter = DistributedNotificationCenter.default(),
         lockNotificationCenter: NotificationCenter = NotificationCenter.default
     ) {
         self.cache = cache ?? .shared
@@ -49,6 +59,9 @@ final class SessionLockController {
         }
         for name in Self.appTriggerNames {
             addObserver(on: appNotificationCenter, for: name)
+        }
+        for name in Self.distributedTriggerNames {
+            addObserver(on: distributedNotificationCenter, for: name)
         }
     }
 
@@ -61,6 +74,24 @@ final class SessionLockController {
     }
 
     private func addObserver(on center: NotificationCenter, for name: Notification.Name) {
+        if let distributedCenter = center as? DistributedNotificationCenter {
+            // Cocoa suspends distributed notifications while the app is inactive,
+            // which is usually when the screen gets locked, so ask for immediate
+            // delivery (only the selector-based API takes a suspension behavior).
+            let relay = NotificationRelay { [weak self] in
+                self?.lockFromAnyThread()
+            }
+            distributedCenter.addObserver(
+                relay,
+                selector: #selector(NotificationRelay.receive(_:)),
+                name: name,
+                object: nil,
+                suspensionBehavior: .deliverImmediately
+            )
+            observerTokens.append((center, relay))
+            return
+        }
+
         let token = center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
             self?.lockFromAnyThread()
         }
@@ -85,5 +116,19 @@ final class SessionLockController {
         for entry in observerTokens {
             entry.center.removeObserver(entry.token)
         }
+    }
+}
+
+/// Selector target for `DistributedNotificationCenter`, whose block-based API
+/// cannot request `.deliverImmediately`.
+nonisolated private final class NotificationRelay: NSObject {
+    private let handler: @Sendable () -> Void
+
+    init(handler: @escaping @Sendable () -> Void) {
+        self.handler = handler
+    }
+
+    @objc func receive(_ notification: Notification) {
+        handler()
     }
 }

@@ -276,6 +276,25 @@ struct StreamingFileCryptoTests {
         #expect(metadata.fileSize > Int64(PGPMetadataExtractor.defaultMetadataHeaderByteLimit))
     }
 
+    @Test("Quick Look metadata only falls back to a whole-file read under the cap (#180)")
+    func testMetadataFallbackIsBounded() throws {
+        let (keyring, encryption, _, _, alice, bob) = makeEnvironment()
+        let plainFile = try writeTempFile(Data(repeating: 0x41, count: 64 * 1024), ext: "bin")
+        let encryptedFile = try encryption.encrypt(file: plainFile, for: [bob], armored: false)
+        try? FileManager.default.removeItem(at: plainFile)
+        defer { cleanup(keyring, [alice, bob], [encryptedFile]) }
+        let size = fileSize(of: encryptedFile)
+
+        // A 16-byte header cannot be parsed, so only the whole-file fallback can
+        // succeed. Above the cap it must not run.
+        #expect(throws: Error.self) {
+            _ = try PGPMetadataExtractor().extractMetadata(from: encryptedFile, maxHeaderBytes: 16, maxFullReadBytes: size - 1)
+        }
+
+        let metadata = try PGPMetadataExtractor().extractMetadata(from: encryptedFile, maxHeaderBytes: 16, maxFullReadBytes: size)
+        #expect(!metadata.recipientKeyIDs.isEmpty)
+    }
+
     @Test("Quick Look metadata for a small file still extracts recipients")
     func testMetadataSmallFile() throws {
         let (keyring, encryption, _, _, alice, bob) = makeEnvironment()

@@ -769,9 +769,12 @@ struct SignVerifyIntegrationTests {
             armored: true
         )
 
-        let issuerKeyID = SigningService.extractIssuerKeyID(from: Data(signature.utf8))
+        let issuer = OpenPGPPacketParser.extractIssuer(from: Data(signature.utf8))
 
-        #expect(issuerKeyID == alice.shortKeyID)
+        #expect(issuer?.keyID == alice.shortKeyID)
+        // librnp also writes the Issuer Fingerprint subpacket (#181).
+        #expect(issuer?.fingerprint == alice.fingerprint)
+        #expect(issuer?.preferredIdentifier == alice.fingerprint)
     }
 
     @Test("Signer key ID extraction drives detached signature attribution")

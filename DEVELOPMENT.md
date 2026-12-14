@@ -49,12 +49,26 @@ The Apple Silicon requirement applies at every layer. These are distinct require
    scripts/install-git-hooks.sh
    ```
 
-   The installed `pre-push` hook runs SwiftLint, SwiftFormat lint mode, and the
-   source guardrail scripts under `scripts/check-*.sh`. Full unit tests are not
-   run on every push by default; set `MACPGP_PRE_PUSH_RUN_TESTS=1` when you want
-   the hook to run `scripts/build.sh test` too. For maintenance-only pushes where
-   the style tools are temporarily unavailable, `MACPGP_PRE_PUSH_SKIP_SWIFT_TOOLS=1`
-   skips only SwiftLint/SwiftFormat and still runs the guardrails.
+   The installed `pre-push` hook runs SwiftLint, SwiftFormat lint mode, the
+   source guardrail scripts under `scripts/check-*.sh`, and the unit tests
+   (`scripts/build.sh test`). It is the enforced gate, because GitHub Actions
+   does not currently start jobs for this repository. Set
+   `MACPGP_PRE_PUSH_RUN_TESTS=0` to skip the unit tests for a push. For
+   maintenance-only pushes where the style tools are temporarily unavailable,
+   `MACPGP_PRE_PUSH_SKIP_SWIFT_TOOLS=1` skips only SwiftLint/SwiftFormat and still
+   runs the guardrails.
+
+   The CI workflow (`.github/workflows/ci.yml`) runs the same hook plus the
+   guardrail self-tests (`scripts/test-*.sh`). It is manual-only
+   (`workflow_dispatch`) until Actions can run jobs here; then restore its
+   `pull_request` and `push` triggers.
+
+## Fuzzing
+
+The parsers that read untrusted input (signature packets and armor, keyserver
+responses, backup envelopes) have libFuzzer targets under `Fuzz/`. They need a
+swift.org toolchain: `TOOLCHAINS=swift scripts/fuzz.sh`. See
+[Fuzz/README.md](Fuzz/README.md).
 
 ## Dependencies
 

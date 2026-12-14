@@ -63,6 +63,16 @@ private func rnpCancellableInputReader(
     return box.read(into: buffer, length: length, bytesRead: bytesRead)
 }
 
+private func rnpEmptyInputReader(
+    _ context: UnsafeMutableRawPointer?,
+    _ buffer: UnsafeMutableRawPointer?,
+    _ length: Int,
+    _ bytesRead: UnsafeMutablePointer<Int>?
+) -> Bool {
+    bytesRead?.pointee = 0
+    return true
+}
+
 private func rnpCancellableInputCloser(_ context: UnsafeMutableRawPointer?) {
     guard let context else { return }
     let box = Unmanaged<RNPBackend.CancellableInputContext>.fromOpaque(context).takeRetainedValue()
@@ -97,11 +107,13 @@ enum RNPBackend {
         let resolver: (Key) -> String?
         let keysByFingerprint: [String: Key]
 
-        init(keys: [Key], resolver: @escaping (Key) -> String?) {
+        /// `ffi` must already contain `keys`: their primary and subkey
+        /// fingerprints are read from it rather than from a new FFI per key.
+        init(keys: [Key], ffi: OpaquePointer?, resolver: @escaping (Key) -> String?) {
             self.resolver = resolver
             var keysByFingerprint: [String: Key] = [:]
             for key in keys {
-                let fingerprints = (try? RNPBackend.fingerprints(for: key)) ?? [key.fingerprint]
+                let fingerprints = (try? RNPBackend.fingerprints(for: key, in: ffi)) ?? [key.fingerprint]
                 for fingerprint in fingerprints {
                     if let existing = keysByFingerprint[fingerprint], existing.isSecret {
                         continue
@@ -173,7 +185,8 @@ enum RNPBackend {
             if FileManager.default.fileExists(atPath: path) {
                 try FileManager.default.removeItem(at: url)
             }
-            guard FileManager.default.createFile(atPath: path, contents: nil) else {
+            // Owner-only, like librnp's own file outputs: this may be plaintext.
+            guard FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
                 throw NSError(
                     domain: NSCocoaErrorDomain,
                     code: CocoaError.fileWriteUnknown.rawValue,
@@ -209,13 +222,13 @@ enum RNPBackend {
         }
     }
 
-    static func readKeys(from data: Data) throws -> [Key] {
+    static func readKeys(from data: Data, permissive: Bool = true) throws -> [Key] {
         guard !data.isEmpty else {
             return []
         }
 
         return try withFFI { ffi in
-            let importedFingerprints = try importKeys(data, into: ffi)
+            let importedFingerprints = try importKeys(data, into: ffi, permissive: permissive)
             var seenFingerprints = Set<String>()
             var exported: [Key] = []
 
@@ -320,7 +333,7 @@ enum RNPBackend {
             let output = try makeOutput()
             defer { _ = rnp_output_destroy(output) }
 
-            try check(rnp_decrypt(ffi, input, output), context: "decrypt data")
+            try runDecryption(ffi: ffi, input: input, output: output, context: "decrypt data") { _ in }
             return try outputData(output)
         }
     }
@@ -500,9 +513,13 @@ enum RNPBackend {
             defer { _ = rnp_input_destroy(input) }
             let output = try makeOutput(toPath: outputPath, isCancelled: isCancelled)
             defer { _ = rnp_output_destroy(output) }
-            let executeResult = rnp_decrypt(ffi, input, output)
-            try checkCancellation(isCancelled)
-            try check(executeResult, context: "decrypt file")
+            try runDecryption(
+                ffi: ffi,
+                input: input,
+                output: output,
+                isCancelled: isCancelled,
+                context: "decrypt file"
+            ) { _ in }
         }
     }
 
@@ -511,9 +528,10 @@ enum RNPBackend {
     /// the key id librnp actually used so the caller can attribute the result.
     /// Neither the ciphertext nor the plaintext is buffered in memory at once.
     ///
-    /// Uses `rnp_op_verify` rather than `rnp_decrypt` purely so the used
-    /// recipient is queryable; signatures are intentionally ignored here (this is
-    /// a decryption path, not a verification path).
+    /// Like the other decryption paths it runs through `runDecryption`, whose
+    /// `rnp_op_verify` operation also makes the used recipient queryable;
+    /// signatures are intentionally ignored here (this is a decryption path, not
+    /// a verification path).
     static func decryptFileTryingKeys(
         inputPath: String,
         outputPath: String,
@@ -528,29 +546,24 @@ enum RNPBackend {
             let output = try makeOutput(toPath: outputPath, isCancelled: isCancelled)
             defer { _ = rnp_output_destroy(output) }
 
-            var operation: OpaquePointer?
-            try check(
-                rnp_op_verify_create(&operation, ffi, input, output),
-                context: "create decrypt operation"
-            )
-            defer { if let operation { _ = rnp_op_verify_destroy(operation) } }
-
-            _ = rnp_op_verify_set_flags(operation, UInt32(RNP_VERIFY_IGNORE_SIGS_ON_DECRYPT))
-            let executeResult = rnp_op_verify_execute(operation)
-            try checkCancellation(isCancelled)
-
             // A decrypted message that is ALSO signed can report signature-related
             // verdicts; those are not decryption failures. Only genuine decrypt/key
             // failures (including RNP_ERROR_BAD_PASSWORD -> invalidPassphrase) throw.
-            if executeResult != RNP_SUCCESS &&
-                executeResult != RNP_ERROR_NO_SIGNATURES_FOUND &&
-                executeResult != RNP_ERROR_SIGNATURE_INVALID &&
-                executeResult != RNP_ERROR_SIGNATURE_EXPIRED &&
-                executeResult != RNP_ERROR_VERIFICATION_FAILED {
-                try check(executeResult, context: "decrypt file")
+            return try runDecryption(
+                ffi: ffi,
+                input: input,
+                output: output,
+                isCancelled: isCancelled,
+                context: "decrypt file",
+                isTolerated: { result in
+                    result == RNP_ERROR_NO_SIGNATURES_FOUND ||
+                        result == RNP_ERROR_SIGNATURE_INVALID ||
+                        result == RNP_ERROR_SIGNATURE_EXPIRED ||
+                        result == RNP_ERROR_VERIFICATION_FAILED
+                }
+            ) { operation in
+                try usedRecipientPrimaryFingerprint(from: operation, ffi: ffi)
             }
-
-            return try usedRecipientPrimaryFingerprint(from: operation, ffi: ffi)
         }
     }
 
@@ -720,6 +733,31 @@ enum RNPBackend {
                 context: "export revocation certificate"
             )
             return try outputData(output)
+        }
+    }
+
+    static func mergeKey(_ existing: Key, with incoming: Key) throws -> Key {
+        guard existing.fingerprint == incoming.fingerprint else {
+            throw makeError("Cannot merge keys with different fingerprints")
+        }
+
+        // withFFI de-duplicates imports by fingerprint, so import the incoming
+        // payloads explicitly: librnp merges the packets of a key that is
+        // imported again, so exporting it afterwards yields the union. librnp
+        // only folds public-side updates (revocations, user IDs, subkeys) into
+        // the secret key when a secret key is imported, so the secret parts are
+        // (re-)imported after the incoming public part.
+        return try withFFI(keys: [existing]) { ffi in
+            if let publicKey = incoming.publicKey {
+                _ = try importKeys(publicKey.exportedData, into: ffi)
+            }
+            for secretKey in [existing.secretKey, incoming.secretKey].compactMap({ $0 }) {
+                _ = try importKeys(secretKey.exportedData, into: ffi)
+            }
+
+            let handle = try locateKey(fingerprint: existing.fingerprint, in: ffi)
+            defer { _ = rnp_key_handle_destroy(handle) }
+            return try exportKey(from: handle)
         }
     }
 
@@ -984,14 +1022,16 @@ enum RNPBackend {
     private static func protectionInfo(from operation: OpaquePointer?) throws -> ProtectionInfo? {
         var modePointer: UnsafeMutablePointer<CChar>?
         var cipherPointer: UnsafeMutablePointer<CChar>?
-        let result = rnp_op_verify_get_protection_info(operation, &modePointer, &cipherPointer, nil)
+        var isIntegrityVerified = false
+        let result = rnp_op_verify_get_protection_info(operation, &modePointer, &cipherPointer, &isIntegrityVerified)
         if result != RNP_SUCCESS {
             return nil
         }
 
         return ProtectionInfo(
             mode: string(fromAllocated: modePointer).nilIfEmpty,
-            cipher: string(fromAllocated: cipherPointer).nilIfEmpty
+            cipher: string(fromAllocated: cipherPointer).nilIfEmpty,
+            isIntegrityVerified: isIntegrityVerified
         )
     }
 
@@ -1347,15 +1387,17 @@ enum RNPBackend {
         return defaultHandle
     }
 
-    private static func importKeys(_ data: Data, into ffi: OpaquePointer?) throws -> [String] {
+    /// `permissive` skips packets librnp cannot parse instead of failing, which
+    /// suits user-supplied imports; MacPGP's own keyring is read strictly so a
+    /// damaged key is reported instead of silently dropped (issue #175).
+    private static func importKeys(_ data: Data, into ffi: OpaquePointer?, permissive: Bool = true) throws -> [String] {
         let input = try makeInput(from: data)
         defer { _ = rnp_input_destroy(input) }
 
-        let flags = UInt32(
-            RNP_LOAD_SAVE_PUBLIC_KEYS |
-            RNP_LOAD_SAVE_SECRET_KEYS |
-            RNP_LOAD_SAVE_PERMISSIVE
-        )
+        var flags = UInt32(RNP_LOAD_SAVE_PUBLIC_KEYS | RNP_LOAD_SAVE_SECRET_KEYS)
+        if permissive {
+            flags |= UInt32(RNP_LOAD_SAVE_PERMISSIVE)
+        }
         var results: UnsafeMutablePointer<CChar>?
         try check(rnp_import_keys(ffi, input, flags, &results), context: "import key material")
         return parseImportedFingerprints(from: string(fromAllocated: results))
@@ -1378,19 +1420,6 @@ enum RNPBackend {
             }
         }
 
-        var passwordProvider: Unmanaged<PasswordProviderBox>?
-        if let passphraseForKey {
-            let box = PasswordProviderBox(keys: keys, resolver: passphraseForKey)
-            passwordProvider = Unmanaged.passRetained(box)
-            try check(
-                rnp_ffi_set_pass_provider(ffi, rnpPasswordCallback, passwordProvider?.toOpaque()),
-                context: "configure password provider"
-            )
-        }
-        defer {
-            passwordProvider?.release()
-        }
-
         var importedPayloads = Set<String>()
         for key in keys {
             if let publicKey = key.publicKey {
@@ -1408,11 +1437,36 @@ enum RNPBackend {
             }
         }
 
+        // Built after the import so the box can map fingerprints from this FFI
+        // (issue #178).
+        var passwordProvider: Unmanaged<PasswordProviderBox>?
+        if let passphraseForKey {
+            let box = PasswordProviderBox(keys: keys, ffi: ffi, resolver: passphraseForKey)
+            passwordProvider = Unmanaged.passRetained(box)
+            try check(
+                rnp_ffi_set_pass_provider(ffi, rnpPasswordCallback, passwordProvider?.toOpaque()),
+                context: "configure password provider"
+            )
+        }
+        defer {
+            passwordProvider?.release()
+        }
+
         return try body(ffi)
     }
 
     private static func makeInput(from data: Data) throws -> OpaquePointer? {
         var input: OpaquePointer?
+        if data.isEmpty {
+            // librnp rejects zero-length memory input (RNP_ERROR_SHORT_BUFFER), but
+            // an empty message is valid content, so read it from a callback that
+            // is at end of input straight away (issue #179).
+            try check(
+                rnp_input_from_callback(&input, rnpEmptyInputReader, nil, nil),
+                context: "create RNP input"
+            )
+            return input
+        }
         try data.withUnsafeBytes { rawBuffer in
             guard let baseAddress = rawBuffer.bindMemory(to: UInt8.self).baseAddress else {
                 throw makeError("Cannot create RNP input from empty buffer")
@@ -1499,6 +1553,55 @@ enum RNPBackend {
         return output
     }
 
+    /// Runs a decryption through `rnp_op_verify` with the same flag `rnp_decrypt`
+    /// uses (signatures are ignored), then refuses output that is not integrity
+    /// protected before `body` sees the operation (issue #171).
+    private static func runDecryption<T>(
+        ffi: OpaquePointer?,
+        input: OpaquePointer?,
+        output: OpaquePointer?,
+        isCancelled: CancellationCheck? = nil,
+        context: String,
+        isTolerated: (rnp_result_t) -> Bool = { _ in false },
+        body: (OpaquePointer?) throws -> T
+    ) throws -> T {
+        var operation: OpaquePointer?
+        try check(
+            rnp_op_verify_create(&operation, ffi, input, output),
+            context: "create decrypt operation"
+        )
+        defer { if let operation { _ = rnp_op_verify_destroy(operation) } }
+
+        _ = rnp_op_verify_set_flags(operation, UInt32(RNP_VERIFY_IGNORE_SIGS_ON_DECRYPT))
+        let executeResult = rnp_op_verify_execute(operation)
+        try checkCancellation(isCancelled)
+
+        if executeResult != RNP_SUCCESS && !isTolerated(executeResult) {
+            try check(executeResult, context: context)
+        }
+
+        try requireIntegrityProtection(operation)
+        return try body(operation)
+    }
+
+    /// librnp reports mode `cfb` for a Symmetrically Encrypted Data packet without
+    /// MDC, and `valid` is only true when MDC or AEAD protection was present and
+    /// verified. Unauthenticated CFB plaintext is malleable, so it is refused.
+    /// Input that was not encrypted at all (`none`) is left to the caller.
+    private static func requireIntegrityProtection(_ operation: OpaquePointer?) throws {
+        var modePointer: UnsafeMutablePointer<CChar>?
+        var isValid = false
+        try check(
+            rnp_op_verify_get_protection_info(operation, &modePointer, nil, &isValid),
+            context: "read message protection"
+        )
+
+        let mode = string(fromAllocated: modePointer)
+        guard mode == "none" || isValid else {
+            throw RNPError.missingIntegrityProtection
+        }
+    }
+
     private static func checkCancellation(_ isCancelled: CancellationCheck?) throws {
         if isCancelled?() == true {
             throw CancellationError()
@@ -1508,10 +1611,13 @@ enum RNPBackend {
     private static func outputData(_ output: OpaquePointer?) throws -> Data {
         var rawBuffer: UnsafeMutablePointer<UInt8>?
         var length: Int = 0
-        try check(
-            rnp_output_memory_get_buf(output, &rawBuffer, &length, true),
-            context: "read RNP output"
-        )
+        let result = rnp_output_memory_get_buf(output, &rawBuffer, &length, true)
+        if result != RNP_SUCCESS && rawBuffer == nil && length == 0 {
+            // Nothing was written (an empty plaintext), so librnp has no buffer
+            // to hand out (issue #179).
+            return Data()
+        }
+        try check(result, context: "read RNP output")
 
         guard let rawBuffer else {
             return Data()
@@ -1563,34 +1669,30 @@ enum RNPBackend {
         return try fingerprint(of: handle)
     }
 
-    private static func fingerprints(for key: Key) throws -> [String] {
-        try withFFI(keys: [key]) { ffi in
-            let handle = try locateKey(fingerprint: key.fingerprint, in: ffi)
-            defer { _ = rnp_key_handle_destroy(handle) }
+    private static func fingerprints(for key: Key, in ffi: OpaquePointer?) throws -> [String] {
+        let handle = try locateKey(fingerprint: key.fingerprint, in: ffi)
+        defer { _ = rnp_key_handle_destroy(handle) }
 
-            var fingerprints = [try fingerprint(of: handle)]
-            var subkeyCount = 0
-            _ = rnp_key_get_subkey_count(handle, &subkeyCount)
+        var fingerprints = [try fingerprint(of: handle)]
+        var subkeyCount = 0
+        _ = rnp_key_get_subkey_count(handle, &subkeyCount)
 
-            for index in 0..<subkeyCount {
-                do {
-                    var subkey: OpaquePointer?
-                    try check(
-                        rnp_key_get_subkey_at(handle, index, &subkey),
-                        context: "read key subkey"
-                    )
-                    defer {
-                        if let subkey {
-                            _ = rnp_key_handle_destroy(subkey)
-                        }
-                    }
-
-                    fingerprints.append(try fingerprint(of: subkey))
+        for index in 0..<subkeyCount {
+            var subkey: OpaquePointer?
+            try check(
+                rnp_key_get_subkey_at(handle, index, &subkey),
+                context: "read key subkey"
+            )
+            defer {
+                if let subkey {
+                    _ = rnp_key_handle_destroy(subkey)
                 }
             }
 
-            return fingerprints
+            fingerprints.append(try fingerprint(of: subkey))
         }
+
+        return fingerprints
     }
 
     private static func curveName(for keyBitsLength: Int) -> String {

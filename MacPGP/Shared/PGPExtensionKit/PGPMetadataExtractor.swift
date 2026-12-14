@@ -38,14 +38,22 @@ nonisolated final class PGPMetadataExtractor {
     /// for the metadata Quick Look can show. Generous enough for hundreds of
     /// recipients without approaching whole-file reads on large inputs.
     static let defaultMetadataHeaderByteLimit = 512 * 1024
+    /// Largest file the whole-file fallback may load. Quick Look extensions have a
+    /// small memory budget, and a big file that is not a parseable message would
+    /// otherwise be read entirely into memory (issue #180).
+    static let defaultFullReadByteLimit: Int64 = 32 * 1024 * 1024
 
-    func extractMetadata(from url: URL, maxHeaderBytes: Int = PGPMetadataExtractor.defaultMetadataHeaderByteLimit) throws -> Metadata {
+    func extractMetadata(
+        from url: URL,
+        maxHeaderBytes: Int = PGPMetadataExtractor.defaultMetadataHeaderByteLimit,
+        maxFullReadBytes: Int64 = PGPMetadataExtractor.defaultFullReadByteLimit
+    ) throws -> Metadata {
         // Read a bounded header prefix rather than the whole file (issue #142):
         // Quick Look only needs header-derived metadata. For small files the
         // prefix IS the whole file; for large files we use header-only metadata
         // and fall back to a full read only if the bounded header is insufficient
-        // to identify the encrypted message, so correctness is never worse than
-        // the previous whole-file behavior.
+        // to identify the encrypted message and the file is no larger than
+        // `maxFullReadBytes` (issue #180).
         let actualFileSize = (try? SecureScopedFileAccess.fileSize(of: url)) ?? 0
 
         let prefix: Data
@@ -63,19 +71,27 @@ nonisolated final class PGPMetadataExtractor {
         }
 
         // Large file: prefer header-only metadata; only fall back to a full read
-        // if the bounded header cannot be parsed as an encrypted message.
-        if let metadata = try? extractMetadata(from: prefix, fileURL: url, fileSizeOverride: actualFileSize) {
-            return metadata
+        // if the bounded header cannot be parsed as an encrypted message, and
+        // only while that read stays bounded.
+        let headerError: Error
+        do {
+            return try extractMetadata(from: prefix, fileURL: url, fileSizeOverride: actualFileSize)
+        } catch {
+            guard actualFileSize <= maxFullReadBytes else { throw error }
+            headerError = error
         }
 
+        // Bound the read itself too: the file may have grown since its size
+        // was checked.
         let data: Data
         do {
-            data = try SecureScopedFileAccess.readData(from: url)
+            data = try SecureScopedFileAccess.readPrefix(from: url, maxBytes: Int(maxFullReadBytes) + 1)
         } catch let error as OperationError {
             throw error
         } catch {
             throw OperationError.fileAccessError(path: url.path)
         }
+        guard Int64(data.count) <= maxFullReadBytes else { throw headerError }
         return try extractMetadata(from: data, fileURL: url)
     }
 

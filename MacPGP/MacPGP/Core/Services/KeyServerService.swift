@@ -164,16 +164,19 @@ final class KeyServerService {
         return try await fetchKey(fingerprint: keyID, from: server)
     }
 
-    func refreshKey(fingerprint: String, from server: KeyServerConfig) async throws -> Data {
-        return try await fetchKey(fingerprint: fingerprint, from: server)
-    }
-
     /// Fetches a key and binds it to the search result the user selected: the
     /// returned material must contain a key whose fingerprint matches
     /// `expectedFingerprint`. Returns the armored public key of only the matching
     /// key, so a server response that bundles or substitutes keys cannot import
     /// anything the user did not select. Throws `.fingerprintMismatch` otherwise.
     func fetchValidatedKey(matching expectedFingerprint: String, from server: KeyServerConfig) async throws -> Data {
+        // 32-bit short key IDs are trivially collidable, so they can never bind
+        // a response to the selected key (issue #172).
+        guard Self.normalizeFingerprint(expectedFingerprint).count >= Self.minimumKeyIDHexLength else {
+            lastError = .ambiguousKeyID
+            throw KeyServerError.ambiguousKeyID
+        }
+
         let data = try await fetchKey(fingerprint: expectedFingerprint, from: server)
         do {
             return try await Self.validatedKeyData(data, matching: expectedFingerprint)
@@ -193,13 +196,16 @@ final class KeyServerService {
             }
 
             let expected = normalizeFingerprint(expectedFingerprint)
-            guard !expected.isEmpty else { throw KeyServerError.fingerprintMismatch }
+            guard expected.count >= minimumKeyIDHexLength else { throw KeyServerError.ambiguousKeyID }
 
             guard let match = keys.first(where: { key in
                 let actual = normalizeFingerprint(key.fingerprint)
-                // Exact full-fingerprint match, or suffix match when the selected
-                // result only carried a key ID.
-                return actual == expected || actual.hasSuffix(expected)
+                // A full fingerprint must match exactly; a 64-bit key ID (when the
+                // selected result only carried one) matches as a suffix.
+                if expected.count >= fullFingerprintHexLength {
+                    return actual == expected
+                }
+                return actual.hasSuffix(expected)
             }) else {
                 throw KeyServerError.fingerprintMismatch
             }
@@ -213,6 +219,11 @@ final class KeyServerService {
             return armoredData
         }.value
     }
+
+    /// A 64-bit key ID. Anything shorter (32-bit short IDs) is refused.
+    nonisolated static let minimumKeyIDHexLength = 16
+    /// A v4 fingerprint; v6 fingerprints are longer and also match exactly.
+    nonisolated static let fullFingerprintHexLength = 40
 
     private nonisolated static func normalizeFingerprint(_ fingerprint: String) -> String {
         fingerprint.uppercased().filter(\.isHexDigit)
@@ -291,7 +302,7 @@ final class KeyServerService {
     }
 
     private nonisolated static func sanitizedPublicArmoredKeyDataSynchronously(from keyData: Data) throws -> Data {
-        let keys = try KeyringPersistence().importKey(from: keyData)
+        let keys = try RNPKeyMaterialOperations.readKeys(from: keyData)
         guard keys.count <= 1 else {
             throw KeyServerError.uploadFailed(reason: UploadFailureReason.multipleKeysBundled.localizedDescription)
         }

@@ -752,3 +752,12 @@
 "verification.marked_verified_format" = "The key \"%1$@\" has been marked as verified using %2$@.";
 "verification.signed_on_relative_format" = "on %@";
 "verify.signed_on_format" = "Signed on %@";
+"error.keyring_not_loaded" = "The keyring could not be loaded, so changes are blocked to protect the keys stored on disk. Reload the keyring first.";
+"keyring.load_failed_title" = "Keyring could not be loaded";
+"keyring.load_failed_message" = "Some keys may be missing from this list, but they are still on disk. Changes are blocked until the keyring loads successfully.";
+"keyring.load_failed_retry" = "Retry";
+"success.key_up_to_date" = "Key is already up to date with %@";
+"error.integrity_protection_missing.description" = "This message has no integrity protection, so MacPGP refused to decrypt it.";
+"error.integrity_protection_missing.recovery" = "Ask the sender to encrypt it again with a current OpenPGP application.";
+"error.integrity_protection_missing.reason" = "The message was encrypted without MDC or AEAD protection, so it could have been modified without detection.";
+"error.ambiguous_key_id.description" = "The selected result only has a short key ID, which other keys can share, so it was not imported.";

@@ -224,7 +224,7 @@ developer_id_export_options_path() {
     printf '%s' "$EXPORT_OPTIONS_PATH"
     return
   fi
-  printf '%s/MacPGP-appeloperIDExportOptions.plist' "$ARCHIVE_DIR"
+  printf '%s/MacPGP-DeveloperIDExportOptions.plist' "$ARCHIVE_DIR"
 }
 dmg_output_path() {
   if [[ -n "$DMG_OUTPUT_OVERRIDE" ]]; then
@@ -264,7 +264,7 @@ notarize_and_staple_app() {
   command -v ditto >/dev/null 2>&1 || die "ditto not found"
   command -v xcrun >/dev/null 2>&1 || die "xcrun not found"
 
-  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/MacPGP-app-notary.XXXXXX")"
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/MacPGP-dev-notary.XXXXXX")"
   zip_path="$tmp_dir/MacPGP.app.zip"
 
   (

@@ -123,11 +123,12 @@ nonisolated enum SecureScopedFileAccess {
         write: (_ temporaryPath: String) throws -> Void
     ) throws {
         let scopedURL = scope ?? finalOutput
-        let temporaryURL = finalOutput
-            .deletingLastPathComponent()
-            .appendingPathComponent(".macpgp-\(UUID().uuidString).part")
+        let directory = finalOutput.deletingLastPathComponent()
+        let temporaryURL = directory
+            .appendingPathComponent("\(partialOutputPrefix)\(UUID().uuidString)\(partialOutputSuffix)")
 
         try withSecurityScopedAccess(to: scopedURL) { _ in
+            removeStalePartialOutputs(in: directory)
             do {
                 try? FileManager.default.removeItem(at: temporaryURL)
                 try write(temporaryURL.path)
@@ -155,6 +156,41 @@ nonisolated enum SecureScopedFileAccess {
                 throw error
             }
         }
+    }
+
+    static let partialOutputPrefix = ".macpgp-"
+    static let partialOutputSuffix = ".part"
+    /// Far longer than any operation runs, so a fresh file is never mistaken for
+    /// a leftover of an operation that is still in progress.
+    static let stalePartialOutputAge: TimeInterval = 24 * 60 * 60
+
+    /// Removes `.macpgp-*.part` files older than `stalePartialOutputAge` from
+    /// `directory`. They are left behind only when MacPGP was killed mid-write,
+    /// and may hold partial plaintext (issue #177). The sandbox gives no access to
+    /// the folder after relaunch, so they are swept the next time MacPGP writes
+    /// there. Fails silently when the folder cannot be listed.
+    static func removeStalePartialOutputs(in directory: URL, now: Date = Date()) {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]
+        ) else { return }
+
+        for entry in entries where isPartialOutputName(entry.lastPathComponent) {
+            // Only plain files MacPGP could have created: never a directory or
+            // symlink that happens to match the name.
+            guard let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                  values.isRegularFile == true,
+                  let modified = values.contentModificationDate,
+                  now.timeIntervalSince(modified) > stalePartialOutputAge else { continue }
+            try? FileManager.default.removeItem(at: entry)
+        }
+    }
+
+    /// `.macpgp-<UUID>.part`, exactly as `writeFileWithoutOverwriting` names them.
+    private static func isPartialOutputName(_ name: String) -> Bool {
+        guard name.hasPrefix(partialOutputPrefix), name.hasSuffix(partialOutputSuffix) else { return false }
+        let identifier = name.dropFirst(partialOutputPrefix.count).dropLast(partialOutputSuffix.count)
+        return UUID(uuidString: String(identifier)) != nil
     }
 
     private enum FileAccessFailure {

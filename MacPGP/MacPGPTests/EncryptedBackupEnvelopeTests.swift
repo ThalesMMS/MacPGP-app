@@ -24,11 +24,16 @@ struct EncryptedBackupEnvelopeTests {
         Data(repeating: 0x42, count: 16)
     }
 
-    /// Assemble a V2 envelope from an explicit header and ciphertext body, used to
-    /// exercise the open path with headers that `seal` would reject.
-    private func makeV2Envelope(header: BackupEnvelopeHeader, combined: Data) throws -> Data {
+    /// Assemble a V2 (or, with `magic`, V3) envelope from an explicit header and
+    /// ciphertext body, used to exercise the open path with headers that `seal`
+    /// would reject.
+    private func makeV2Envelope(
+        header: BackupEnvelopeHeader,
+        combined: Data,
+        magic: Data = EncryptedBackupEnvelope.v2Magic
+    ) throws -> Data {
         let headerData = try EncryptedBackupEnvelope.encodeHeader(header)
-        var out = EncryptedBackupEnvelope.v2Magic
+        var out = magic
         let len = UInt32(headerData.count)
         out.append(contentsOf: [
             UInt8((len >> 24) & 0xFF), UInt8((len >> 16) & 0xFF),
@@ -52,9 +57,22 @@ struct EncryptedBackupEnvelopeTests {
 
     // MARK: - Round trips
 
-    @Test("V2 seal/open round trip")
-    func testV2RoundTrip() throws {
+    @Test("New backups use the V3 (Argon2id) envelope and round trip (#182)")
+    func testV3RoundTrip() throws {
         let sealed = try EncryptedBackupEnvelope.seal(plaintext, passphrase: passphrase)
+        #expect(sealed.starts(with: EncryptedBackupEnvelope.v3Magic))
+        #expect(EncryptedBackupEnvelope.detectedVersion(sealed) == 3)
+
+        let opened = try EncryptedBackupEnvelope.open(sealed, passphrase: passphrase)
+        #expect(opened == plaintext)
+    }
+
+    @Test("V2 envelope still opens (read compatibility)")
+    func testV2RoundTrip() throws {
+        let sealed = try EncryptedBackupEnvelope.sealV2(
+            plaintext, passphrase: passphrase, salt: fixedSalt(), nonce: AES.GCM.Nonce(),
+            iterations: 600_000, createdAt: nil
+        )
         #expect(sealed.starts(with: EncryptedBackupEnvelope.v2Magic))
         #expect(EncryptedBackupEnvelope.detectedVersion(sealed) == 2)
 
@@ -102,6 +120,75 @@ struct EncryptedBackupEnvelopeTests {
         #expect(header.salt == fixedSalt())
 
         #expect(try EncryptedBackupEnvelope.open(a, passphrase: passphrase) == plaintext)
+    }
+
+    @Test("V3 header records the Argon2id cost (#182)")
+    func testV3HeaderIsSelfDescribing() throws {
+        let sealed = try EncryptedBackupEnvelope.sealV3(
+            plaintext, passphrase: passphrase, salt: fixedSalt(), nonce: fixedNonce(),
+            memoryKiB: 8 * 1024, iterations: 1, parallelism: 1, createdAt: nil
+        )
+
+        let magicEnd = EncryptedBackupEnvelope.v3Magic.count
+        let headerLength = Int(sealed[magicEnd]) << 24 | Int(sealed[magicEnd + 1]) << 16
+            | Int(sealed[magicEnd + 2]) << 8 | Int(sealed[magicEnd + 3])
+        let header = try EncryptedBackupEnvelope.decodeHeader(
+            sealed.subdata(in: (magicEnd + 4)..<(magicEnd + 4 + headerLength))
+        )
+        #expect(header.version == 3)
+        #expect(header.kdf == EncryptedBackupEnvelope.kdfArgon2id)
+        #expect(header.kdfParams == BackupKDFParameters(iterations: 1, keyLength: 32, memoryKiB: 8 * 1024, parallelism: 1))
+        #expect(try EncryptedBackupEnvelope.open(sealed, passphrase: passphrase) == plaintext)
+    }
+
+    @Test("validatedHeader parses V2/V3 headers without deriving a key (#185)")
+    func testValidatedHeader() throws {
+        let v3 = try EncryptedBackupEnvelope.sealV3(
+            plaintext, passphrase: passphrase, salt: fixedSalt(), nonce: fixedNonce(),
+            memoryKiB: 8 * 1024, iterations: 1, parallelism: 1, createdAt: nil
+        )
+        #expect(try EncryptedBackupEnvelope.validatedHeader(of: v3)?.kdf == EncryptedBackupEnvelope.kdfArgon2id)
+
+        let v1 = try EncryptedBackupEnvelope.sealV1(plaintext, passphrase: passphrase, salt: fixedSalt(), nonce: fixedNonce())
+        #expect(try EncryptedBackupEnvelope.validatedHeader(of: v1) == nil)
+
+        #expect(throws: BackupEnvelopeError.malformed) {
+            _ = try EncryptedBackupEnvelope.validatedHeader(of: Data("not an envelope".utf8))
+        }
+        let outOfBounds = try makeV2Envelope(header: validHeader(iterations: 2_000_000_000), combined: Data(repeating: 0, count: 40))
+        #expect(throws: BackupEnvelopeError.kdfParametersOutOfBounds) {
+            _ = try EncryptedBackupEnvelope.validatedHeader(of: outOfBounds)
+        }
+    }
+
+    // MARK: - Unicode normalization (#182)
+
+    private let nfcPassphrase = "senha com acentuação é ótima".precomposedStringWithCanonicalMapping
+    private var nfdPassphrase: String { nfcPassphrase.decomposedStringWithCanonicalMapping }
+
+    @Test("V3 opens with the passphrase in either normalization form")
+    func testV3NormalizesPassphrase() throws {
+        #expect(Data(nfcPassphrase.utf8) != Data(nfdPassphrase.utf8))
+        let sealed = try EncryptedBackupEnvelope.sealV3(
+            plaintext, passphrase: nfdPassphrase, salt: fixedSalt(), nonce: fixedNonce(),
+            memoryKiB: 8 * 1024, iterations: 1, parallelism: 1, createdAt: nil
+        )
+
+        #expect(try EncryptedBackupEnvelope.open(sealed, passphrase: nfcPassphrase) == plaintext)
+        #expect(try EncryptedBackupEnvelope.open(sealed, passphrase: nfdPassphrase) == plaintext)
+    }
+
+    @Test("V2 sealed with one normalization form opens with the other")
+    func testV2NormalizationFallback() throws {
+        let sealed = try EncryptedBackupEnvelope.sealV2(
+            plaintext, passphrase: nfdPassphrase, salt: fixedSalt(), nonce: fixedNonce(),
+            iterations: 100_000, createdAt: nil
+        )
+
+        #expect(try EncryptedBackupEnvelope.open(sealed, passphrase: nfcPassphrase) == plaintext)
+        #expect(throws: BackupEnvelopeError.authenticationFailed) {
+            _ = try EncryptedBackupEnvelope.open(sealed, passphrase: "a different passphrase")
+        }
     }
 
     // MARK: - Tampering
@@ -208,6 +295,41 @@ struct EncryptedBackupEnvelopeTests {
         }
         #expect(throws: BackupEnvelopeError.kdfParametersOutOfBounds) {
             try EncryptedBackupEnvelope.validateKDFParameters(iterations: 600_000, keyLength: 32, saltLength: 128)
+        }
+    }
+
+    @Test("Out-of-bounds Argon2id cost is rejected before key derivation (#182)")
+    func testRejectsExcessiveArgon2Cost() throws {
+        for parameters in [
+            BackupKDFParameters(iterations: 3, keyLength: 32, memoryKiB: 64 * 1024 * 1024, parallelism: 4),
+            BackupKDFParameters(iterations: 1_000, keyLength: 32, memoryKiB: 64 * 1024, parallelism: 4),
+            BackupKDFParameters(iterations: 3, keyLength: 32, memoryKiB: 64 * 1024, parallelism: 255),
+            BackupKDFParameters(iterations: 3, keyLength: 32, memoryKiB: nil, parallelism: nil)
+        ] {
+            let header = BackupEnvelopeHeader(
+                version: 3,
+                kdf: EncryptedBackupEnvelope.kdfArgon2id,
+                kdfParams: parameters,
+                salt: fixedSalt(),
+                cipher: EncryptedBackupEnvelope.cipherAES256GCM,
+                createdAt: nil
+            )
+            let envelope = try makeV2Envelope(header: header, combined: Data(repeating: 0, count: 40), magic: EncryptedBackupEnvelope.v3Magic)
+            #expect(throws: BackupEnvelopeError.kdfParametersOutOfBounds) {
+                _ = try EncryptedBackupEnvelope.open(envelope, passphrase: passphrase)
+            }
+        }
+    }
+
+    @Test("A V3 envelope must declare Argon2id (#182)")
+    func testV3RejectsOtherKDF() throws {
+        let envelope = try makeV2Envelope(
+            header: validHeader(version: 3),
+            combined: Data(repeating: 0, count: 40),
+            magic: EncryptedBackupEnvelope.v3Magic
+        )
+        #expect(throws: BackupEnvelopeError.unsupportedKDF(EncryptedBackupEnvelope.kdfPBKDF2HMACSHA256)) {
+            _ = try EncryptedBackupEnvelope.open(envelope, passphrase: passphrase)
         }
     }
 

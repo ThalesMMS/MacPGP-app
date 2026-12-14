@@ -103,108 +103,12 @@ nonisolated final class KeyGenerationService: Sendable {
     }
 
     func validatePassphrase(_ passphrase: String) -> [PassphraseValidationIssue] {
-        var issues: [PassphraseValidationIssue] = []
-
-        if passphrase.count < 8 {
-            issues.append(.tooShort(minimum: 8))
-        }
-
-        if passphrase.count > 0 && passphrase.rangeOfCharacter(from: .uppercaseLetters) == nil {
-            issues.append(.noUppercase)
-        }
-
-        if passphrase.count > 0 && passphrase.rangeOfCharacter(from: .lowercaseLetters) == nil {
-            issues.append(.noLowercase)
-        }
-
-        if passphrase.count > 0 && passphrase.rangeOfCharacter(from: .decimalDigits) == nil {
-            issues.append(.noDigit)
-        }
-
-        let specialCharacters = CharacterSet(charactersIn: "!@#$%^&*()_+-=[]{}|;':\",./<>?")
-        if passphrase.count > 0 && passphrase.rangeOfCharacter(from: specialCharacters) == nil {
-            issues.append(.noSpecialCharacter)
-        }
-
-        return issues
+        PassphrasePolicy.issues(for: passphrase)
     }
 
     /// Evaluates the strength of a passphrase.
     /// - Returns: A `PassphraseStrength` value indicating the passphrase's strength.
     func passphraseStrength(_ passphrase: String) -> PassphraseStrength {
-        let issues = validatePassphrase(passphrase)
-
-        if passphrase.isEmpty {
-            return .none
-        }
-
-        let score = 5 - issues.count
-
-        switch score {
-        case 5:
-            return passphrase.count >= 12 ? .strong : .good
-        case 4:
-            return .good
-        case 3:
-            return .fair
-        case 2:
-            return .weak
-        default:
-            return .veryWeak
-        }
-    }
-}
-
-nonisolated enum PassphraseValidationIssue {
-    case tooShort(minimum: Int)
-    case noUppercase
-    case noLowercase
-    case noDigit
-    case noSpecialCharacter
-
-    var description: String {
-        switch self {
-        case .tooShort(let minimum):
-            return "Must be at least \(minimum) characters"
-        case .noUppercase:
-            return "Should contain uppercase letters"
-        case .noLowercase:
-            return "Should contain lowercase letters"
-        case .noDigit:
-            return "Should contain numbers"
-        case .noSpecialCharacter:
-            return "Should contain special characters"
-        }
-    }
-}
-
-nonisolated enum PassphraseStrength: Int, CaseIterable {
-    case none = 0
-    case veryWeak = 1
-    case weak = 2
-    case fair = 3
-    case good = 4
-    case strong = 5
-
-    var description: String {
-        switch self {
-        case .none: return "No passphrase"
-        case .veryWeak: return "Very Weak"
-        case .weak: return "Weak"
-        case .fair: return "Fair"
-        case .good: return "Good"
-        case .strong: return "Strong"
-        }
-    }
-
-    var color: String {
-        switch self {
-        case .none: return "gray"
-        case .veryWeak: return "red"
-        case .weak: return "orange"
-        case .fair: return "yellow"
-        case .good: return "green"
-        case .strong: return "blue"
-        }
+        PassphrasePolicy.strength(of: passphrase)
     }
 }

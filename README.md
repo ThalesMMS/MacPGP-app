@@ -14,7 +14,7 @@ MacPGP is a native macOS OpenPGP app for managing keys, encrypting files and mes
 MacPGP is distributed as a Developer ID signed, notarized, and stapled DMG
 through GitHub Releases.
 
-1. Download [MacPGP-1.0.1.dmg](https://github.com/ThalesMMS/MacPGP-app/releases/download/1.0.1/MacPGP-1.0.1.dmg) from the [MacPGP 1.0.1 release](https://github.com/ThalesMMS/MacPGP-app/releases/tag/1.0.1).
+1. Download [MacPGP-1.0.1.dmg](https://github.com/ThalesMMS/MacPGP-dev/releases/download/1.0.1/MacPGP-1.0.1.dmg) from the [MacPGP 1.0.1 release](https://github.com/ThalesMMS/MacPGP-dev/releases/tag/1.0.1).
 2. Open the DMG and copy `MacPGP.app` to `/Applications`.
 3. Launch MacPGP. If macOS asks for confirmation, approve the Developer ID signed app.
 
@@ -29,7 +29,7 @@ Requirements and release notes:
 
 - Requires an Apple Silicon Mac (`arm64`) running macOS Tahoe 26.2 or later. The vendored OpenPGP bridge is `arm64`-only; Intel Macs and `x86_64` builds are not supported.
 - Build-host and release architecture requirements for contributors are documented in [DEVELOPMENT.md](DEVELOPMENT.md).
-- Release notes are available on the [GitHub Releases page](https://github.com/ThalesMMS/MacPGP-app/releases). Project history is also tracked in [CHANGELOG.md](CHANGELOG.md).
+- Release notes are available on the [GitHub Releases page](https://github.com/ThalesMMS/MacPGP-dev/releases). Project history is also tracked in [CHANGELOG.md](CHANGELOG.md).
 
 ## What MacPGP Does
 
@@ -84,8 +84,8 @@ Development setup and build instructions are in [DEVELOPMENT.md](DEVELOPMENT.md)
 
 ## Support
 
-- Support page: [MacPGP Support](https://thalesmms.github.io/MacPGP-app/support.html)
-- Privacy policy: [MacPGP Privacy Policy](https://thalesmms.github.io/MacPGP-app/privacy.html)
+- Support page: [MacPGP Support](https://thalesmms.github.io/MacPGP-dev/support.html)
+- Privacy policy: [MacPGP Privacy Policy](https://thalesmms.github.io/MacPGP-dev/privacy.html)
 
 ## Keyboard Shortcuts
 
@@ -104,5 +104,5 @@ the vendored OpenPGP bridge are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.
 MacPGP public support and privacy information is available on the GitHub Pages
 site:
 
-- Website: [MacPGP Website](https://thalesmms.github.io/MacPGP-app/)
-- Privacy Policy: [MacPGP Privacy Policy](https://thalesmms.github.io/MacPGP-app/privacy.html)
+- Website: [MacPGP Website](https://thalesmms.github.io/MacPGP-dev/)
+- Privacy Policy: [MacPGP Privacy Policy](https://thalesmms.github.io/MacPGP-dev/privacy.html)
