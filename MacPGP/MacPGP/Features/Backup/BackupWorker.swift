@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 /// Result of parsing/validating a backup payload off the MainActor.
 nonisolated struct BackupParseResult: Sendable {
@@ -58,7 +58,7 @@ nonisolated enum BackupPayloadCodec {
               let metadataEnd = content.range(of: metadataEndMarker) else {
             throw OperationError.invalidKeyData
         }
-        let metadataString = String(content[metadataStart.upperBound..<metadataEnd.lowerBound])
+        let metadataString = String(content[metadataStart.upperBound ..< metadataEnd.lowerBound])
         guard let metadataData = metadataString.data(using: .utf8) else {
             throw OperationError.invalidKeyData
         }
@@ -78,7 +78,7 @@ nonisolated enum BackupPayloadCodec {
               let keysEnd = content.range(of: endMarker) else {
             throw OperationError.invalidKeyData
         }
-        let keysString = String(content[keysStart.upperBound..<keysEnd.lowerBound])
+        let keysString = String(content[keysStart.upperBound ..< keysEnd.lowerBound])
         guard let keyData = keysString.data(using: .utf8) else {
             throw OperationError.invalidKeyData
         }
@@ -107,20 +107,22 @@ nonisolated enum BackupPayloadCodec {
     }
 }
 
+nonisolated struct BackupPayloadRequest: Sendable {
+    let exportedData: Data
+    let keyFingerprints: [String]
+    let useEncryption: Bool
+    let name: String?
+    let description: String?
+    let passphrase: String
+    let createdAt: Date
+}
+
 /// Performs the CPU- and IO-heavy backup work (KDF/AES via
 /// `EncryptedBackupEnvelope`, JSON serialization, parsing, and checksum) off the
 /// MainActor. Injected into `BackupViewModel` so tests can substitute a
 /// controllable worker.
 nonisolated protocol BackupWorking: Sendable {
-    func makePayload(
-        exportedData: Data,
-        keyFingerprints: [String],
-        useEncryption: Bool,
-        name: String?,
-        description: String?,
-        passphrase: String,
-        createdAt: Date
-    ) async throws -> Data
+    func makePayload(_ request: BackupPayloadRequest) async throws -> Data
 
     func parse(data: Data, isEncrypted: Bool, passphrase: String) async throws -> BackupParseResult
 }
@@ -128,25 +130,17 @@ nonisolated protocol BackupWorking: Sendable {
 nonisolated struct BackupWorker: BackupWorking {
     /// Creates a backup payload containing exported key data and metadata, optionally encrypted.
     /// - Returns: The backup payload, encrypted if requested.
-    func makePayload(
-        exportedData: Data,
-        keyFingerprints: [String],
-        useEncryption: Bool,
-        name: String?,
-        description: String?,
-        passphrase: String,
-        createdAt: Date
-    ) async throws -> Data {
+    func makePayload(_ request: BackupPayloadRequest) async throws -> Data {
         try await Task.detached(priority: .userInitiated) {
             let backupData = try BackupPayloadCodec.makeBackupData(
-                exportedData: exportedData,
-                keyFingerprints: keyFingerprints,
-                useEncryption: useEncryption,
-                name: name,
-                description: description
+                exportedData: request.exportedData,
+                keyFingerprints: request.keyFingerprints,
+                useEncryption: request.useEncryption,
+                name: request.name,
+                description: request.description
             )
-            guard useEncryption else { return backupData }
-            return try EncryptedBackupEnvelope.seal(backupData, passphrase: passphrase, createdAt: createdAt)
+            guard request.useEncryption else { return backupData }
+            return try EncryptedBackupEnvelope.seal(backupData, passphrase: request.passphrase, createdAt: request.createdAt)
         }.value
     }
 

@@ -1,6 +1,6 @@
-import Testing
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @Suite("Shared model helpers")
 struct SharedModelTests {
@@ -19,7 +19,7 @@ struct SharedModelTests {
     func keyIdentityParsesPlainEmail() {
         let identity = KeyIdentity.parse(from: "ada@example.com")
 
-        #expect(identity.name == "")
+        #expect(identity.name.isEmpty)
         #expect(identity.email == "ada@example.com")
         #expect(identity.comment == nil)
         #expect(identity.shortDisplayString == "ada@example.com")

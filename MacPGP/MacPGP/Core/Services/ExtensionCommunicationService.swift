@@ -1,5 +1,5 @@
-import Foundation
 import AppKit
+import Foundation
 @preconcurrency import UserNotifications
 
 /// Handles communication between app extensions (FinderSync, QuickLook, Thumbnail) and the main application

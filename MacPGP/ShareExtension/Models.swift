@@ -67,5 +67,4 @@ struct PGPKeyModel: Identifiable, Hashable, PGPKeyCapabilityProviding {
     static func == (lhs: PGPKeyModel, rhs: PGPKeyModel) -> Bool {
         lhs.id == rhs.id
     }
-
 }

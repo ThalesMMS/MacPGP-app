@@ -1,5 +1,5 @@
-import QuickLookThumbnailing
 import Cocoa
+import QuickLookThumbnailing
 
 nonisolated class ThumbnailProvider: QLThumbnailProvider {
 

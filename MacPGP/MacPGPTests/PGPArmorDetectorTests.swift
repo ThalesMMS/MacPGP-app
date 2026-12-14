@@ -3,8 +3,8 @@
 //  MacPGPTests
 //
 
-import Testing
 @testable import MacPGP
+import Testing
 
 @Suite("PGPArmorDetector Tests")
 struct PGPArmorDetectorTests {

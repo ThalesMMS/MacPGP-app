@@ -23,7 +23,7 @@ struct FingerprintComparisonView: View {
             .navigationTitle("keydetails.compare_fingerprints")
             .frame(width: 600, height: 500)
         }
-        .onChange(of: comparisonFingerprint) { _, newValue in
+        .onChange(of: comparisonFingerprint) { _, _ in
             checkFingerprints()
         }
     }

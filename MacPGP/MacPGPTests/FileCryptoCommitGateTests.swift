@@ -9,10 +9,10 @@
 //  never modified.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 private final class GateTestKeyringPersistence: KeyringPersisting {
     private var keys: [Key]
@@ -63,14 +63,15 @@ struct FileCryptoCommitGateTests {
                 try SecureScopedFileAccess.writeFileWithoutOverwriting(
                     finalOutput: output,
                     scopedBy: nil,
-                    canCommit: { gate.isAuthorized }
-                ) { tempPath in
-                    // Simulate librnp writing the output to the temp file, then
-                    // blocking (still "running") until the test releases it.
-                    FileManager.default.createFile(atPath: tempPath, contents: Data("decrypted-payload".utf8))
-                    entered.signal()
-                    release.wait()
-                }
+                    canCommit: { gate.isAuthorized },
+                    write: { tempPath in
+                        // Simulate librnp writing the output to the temp file, then
+                        // blocking (still "running") until the test releases it.
+                        FileManager.default.createFile(atPath: tempPath, contents: Data("decrypted-payload".utf8))
+                        entered.signal()
+                        release.wait()
+                    }
+                )
             } catch {
                 caught = error
             }
@@ -117,10 +118,11 @@ struct FileCryptoCommitGateTests {
                 finalOutput: output,
                 scopedBy: nil,
                 overwrite: true,
-                canCommit: { gate.isAuthorized }
-            ) { tempPath in
-                FileManager.default.createFile(atPath: tempPath, contents: Data("NEW".utf8))
-            }
+                canCommit: { gate.isAuthorized },
+                write: { tempPath in
+                    FileManager.default.createFile(atPath: tempPath, contents: Data("NEW".utf8))
+                }
+            )
         }
 
         let contents = try String(contentsOf: output, encoding: .utf8)

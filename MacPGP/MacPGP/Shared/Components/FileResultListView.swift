@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 /// Displays a list of output files with per-file reveal buttons and a summary header.
 /// Used by EncryptView, DecryptView, and SignView to show file operation results.

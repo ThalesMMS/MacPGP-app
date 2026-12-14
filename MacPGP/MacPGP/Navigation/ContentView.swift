@@ -1,6 +1,6 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
-import AppKit
 
 struct ContentView: View {
     @Environment(KeyringService.self) private var keyringService
@@ -190,7 +190,10 @@ struct ContentView: View {
             if passphrase == nil {
                 notificationService.showError(
                     title: String(localized: "error.passphrase_required", comment: "Error title when passphrase is required for signing"),
-                    message: String(localized: "error.enter_passphrase_for_signing", comment: "Error message prompting user to enter passphrase in Encrypt view")
+                    message: String(
+                        localized: "error.enter_passphrase_for_signing",
+                        comment: "Error message prompting user to enter passphrase in Encrypt view"
+                    )
                 )
                 return
             }
@@ -286,7 +289,10 @@ struct ContentView: View {
                 }
 
                 guard let result = decrypted else {
-                    throw OperationError.unknownError(message: String(localized: "error.no_valid_passphrase", comment: "Error message when no valid passphrase found in keychain for decryption"))
+                    throw OperationError.unknownError(message: String(
+                        localized: "error.no_valid_passphrase",
+                        comment: "Error message when no valid passphrase found in keychain for decryption"
+                    ))
                 }
 
                 await MainActor.run {

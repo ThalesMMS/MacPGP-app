@@ -1,6 +1,6 @@
 import Foundation
-import Testing
 @testable import MacPGP
+import Testing
 
 @Suite("PreviewMetadataFormatter Tests")
 struct PreviewMetadataFormatterTests {

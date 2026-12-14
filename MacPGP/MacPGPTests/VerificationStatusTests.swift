@@ -7,10 +7,10 @@
 //  issuer metadata, or localized error text (issue #137).
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 private final class StatusTestKeyringPersistence: KeyringPersisting {
     private var keys: [Key]
@@ -37,11 +37,11 @@ private final class StatusTestKeyringPersistence: KeyringPersisting {
 @Suite("Verification status derivation")
 struct VerificationStatusTests {
 
-    private func makeKey(_ email: String, _ passphrase: String) -> Key {
+    private func makeKey(_ email: String, _ passphrase: String) throws -> Key {
         let generator = KeyGenerator()
         generator.keyAlgorithm = .RSA
         generator.keyBitsLength = 2048
-        return try! generator.generate(for: email, passphrase: passphrase)
+        return try generator.generate(for: email, passphrase: passphrase)
     }
 
     private func keyring(_ keys: [Key]) -> KeyringService {
@@ -52,7 +52,7 @@ struct VerificationStatusTests {
 
     @Test("Valid signature attributes to the verified key and populates the date")
     func testValidSignatureAttribution() throws {
-        let alice = makeKey("alice-status@test.local", "alice-pass")
+        let alice = try makeKey("alice-status@test.local", "alice-pass")
         let service = SigningService(keyringService: keyring([alice]))
 
         let signed = try service.sign(data: Data("hello".utf8), using: PGPKeyModel(from: alice), passphrase: "alice-pass", detached: false, armored: false)
@@ -70,8 +70,8 @@ struct VerificationStatusTests {
         // Alice's, so the signer must be Alice — never Bob. Because attribution
         // is taken from librnp's verified key (not the packet's Issuer Key ID),
         // packet-declared metadata cannot redirect it.
-        let alice = makeKey("alice-attr@test.local", "alice-pass")
-        let bob = makeKey("bob-attr@test.local", "bob-pass")
+        let alice = try makeKey("alice-attr@test.local", "alice-pass")
+        let bob = try makeKey("bob-attr@test.local", "bob-pass")
         let service = SigningService(keyringService: keyring([alice, bob]))
 
         let signed = try service.sign(data: Data("hi".utf8), using: PGPKeyModel(from: alice), passphrase: "alice-pass", detached: false, armored: false)
@@ -86,7 +86,7 @@ struct VerificationStatusTests {
 
     @Test("Tampered content is invalid with no attributed signer")
     func testTamperedContentInvalid() throws {
-        let alice = makeKey("alice-tamper@test.local", "alice-pass")
+        let alice = try makeKey("alice-tamper@test.local", "alice-pass")
         let service = SigningService(keyringService: keyring([alice]))
 
         let signature = try service.sign(data: Data("original".utf8), using: PGPKeyModel(from: alice), passphrase: "alice-pass", detached: true, armored: false)
@@ -100,8 +100,8 @@ struct VerificationStatusTests {
 
     @Test("A signature whose signer key is absent reports missing key")
     func testMissingKey() throws {
-        let alice = makeKey("alice-missing@test.local", "alice-pass")
-        let bob = makeKey("bob-missing@test.local", "bob-pass")
+        let alice = try makeKey("alice-missing@test.local", "alice-pass")
+        let bob = try makeKey("bob-missing@test.local", "bob-pass")
 
         // Alice signs (detached), but the verifying ring contains only Bob.
         let signService = SigningService(keyringService: keyring([alice]))
@@ -117,8 +117,8 @@ struct VerificationStatusTests {
 
     @Test("Multiple signatures with one verifiable and one missing key is mixed")
     func testMixedSignatures() throws {
-        let alice = makeKey("alice-mixed@test.local", "alice-pass")
-        let bob = makeKey("bob-mixed@test.local", "bob-pass")
+        let alice = try makeKey("alice-mixed@test.local", "alice-pass")
+        let bob = try makeKey("bob-mixed@test.local", "bob-pass")
         let payload = Data("multi".utf8)
 
         // The backend signs with a single key, so build a two-signature detached
@@ -144,6 +144,14 @@ struct VerificationStatusTests {
     func testUnknownStatusFailsClosed() {
         // VerifiedSignature with an unrecognized code maps to .unknown, which the
         // policy treats as not valid.
-        #expect(VerifiedSignature(keyID: nil, fingerprint: nil, creationDate: nil, expiresAfter: nil, statusCode: 0x7FFF_FFFF, isValid: false).status == .unknown)
+        let signature = VerifiedSignature(
+            keyID: nil,
+            fingerprint: nil,
+            creationDate: nil,
+            expiresAfter: nil,
+            statusCode: 0x7FFF_FFFF,
+            isValid: false
+        )
+        #expect(signature.status == .unknown)
     }
 }

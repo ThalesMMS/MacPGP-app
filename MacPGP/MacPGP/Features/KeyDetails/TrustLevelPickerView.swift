@@ -287,7 +287,10 @@ struct TrustLevelPickerView: View {
                     .font(.title2)
                     .fontWeight(.bold)
 
-                Text(String.localizedStringWithFormat(NSLocalizedString("trust.set_to_format", comment: ""), viewModel.key.displayName, viewModel.selectedTrustLevel.displayName))
+                Text(String.localizedStringWithFormat(
+                    NSLocalizedString("trust.set_to_format", comment: ""),
+                    viewModel.key.displayName, viewModel.selectedTrustLevel.displayName
+                ))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

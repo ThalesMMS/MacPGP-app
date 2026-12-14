@@ -39,7 +39,7 @@ struct DecryptView: View {
                 .disabled(!canDecrypt || viewModel?.isProcessing == true)
             }
         }
-        .passphrasePromptAlert(
+        .modifier(PassphrasePromptAlertModifier(
             isPresented: Binding(
                 get: { viewModel?.showingPassphrasePrompt ?? false },
                 set: { viewModel?.showingPassphrasePrompt = $0 }
@@ -52,7 +52,7 @@ struct DecryptView: View {
             submitTitle: "Decrypt",
             onCancel: { viewModel?.cancelPassphrasePrompt() },
             onSubmit: { viewModel?.didSubmitPassphrase() }
-        )
+        ))
         .cryptoErrorAlert(
             title: viewModel?.alert?.title ?? "Error",
             message: viewModel?.alert?.message,
@@ -270,7 +270,6 @@ struct DecryptView: View {
             return !sessionState.decryptSelectedFiles.isEmpty && sessionState.decryptOutputLocation != nil
         }
     }
-
 }
 
 #Preview {

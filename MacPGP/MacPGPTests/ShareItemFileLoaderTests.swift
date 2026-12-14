@@ -1,7 +1,7 @@
 import AppKit
+@testable import MacPGP
 import Testing
 import UniformTypeIdentifiers
-@testable import MacPGP
 
 @Suite("Share item file loader")
 struct ShareItemFileLoaderTests {
@@ -22,7 +22,7 @@ struct ShareItemFileLoaderTests {
 
     @Test("loads multiple file URL attachments")
     func loadsMultipleFileURLAttachments() async throws {
-        let fileURLs = try (0..<2).map { index in
+        let fileURLs = try (0 ..< 2).map { index in
             let fileURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("share-loader-\(index)-\(UUID().uuidString).txt")
             try "payload-\(index)".write(to: fileURL, atomically: true, encoding: .utf8)
@@ -68,7 +68,7 @@ struct ShareItemFileLoaderTests {
         let provider = NSItemProvider()
         provider.suggestedName = "shared-message"
         provider.registerDataRepresentation(forTypeIdentifier: UTType.plainText.identifier, visibility: .all) { completion in
-            completion("data-representation".data(using: .utf8), nil)
+            completion(Data("data-representation".utf8), nil)
             return nil
         }
         let item = NSExtensionItem()
@@ -88,7 +88,7 @@ struct ShareItemFileLoaderTests {
         let provider = NSItemProvider()
         provider.suggestedName = "backup-exclusion.txt"
         provider.registerDataRepresentation(forTypeIdentifier: UTType.plainText.identifier, visibility: .all) { completion in
-            completion("backup-exclusion".data(using: .utf8), nil)
+            completion(Data("backup-exclusion".utf8), nil)
             return nil
         }
         let item = NSExtensionItem()

@@ -143,7 +143,10 @@ struct KeyServerSearchView: View {
     @ViewBuilder
     private var resultsList: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String.localizedStringWithFormat(NSLocalizedString("keyserver.keys_found", comment: "Number of public keys found on the keyserver"), searchResults.count))
+            Text(String.localizedStringWithFormat(NSLocalizedString(
+                "keyserver.keys_found",
+                comment: "Number of public keys found on the keyserver"
+            ), searchResults.count))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal)
@@ -318,7 +321,10 @@ struct KeySearchResultRow: View {
                             .font(.caption)
                             .foregroundStyle(.red)
                     } else {
-                        Label(String.localizedStringWithFormat(NSLocalizedString("keyserver_search.expires_format", comment: ""), expirationDate.formatted(date: .abbreviated, time: .omitted)), systemImage: "clock")
+                        Label(String.localizedStringWithFormat(
+                            NSLocalizedString("keyserver_search.expires_format", comment: ""),
+                            expirationDate.formatted(date: .abbreviated, time: .omitted)
+                        ), systemImage: "clock")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

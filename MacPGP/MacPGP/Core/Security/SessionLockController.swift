@@ -1,5 +1,5 @@
-import Foundation
 import AppKit
+import Foundation
 
 extension Notification.Name {
     /// Posted after MacPGP locks (explicitly or via a system security event) so

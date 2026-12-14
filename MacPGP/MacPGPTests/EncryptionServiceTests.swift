@@ -5,10 +5,10 @@
 //  Created by auto-claude on 04/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 nonisolated private final class ProgressRecorder: @unchecked Sendable {
     private let lock = NSLock()
@@ -48,25 +48,37 @@ struct EncryptionServiceTests {
         return KeyringService(persistence: KeyringPersistence(directoryOverride: directory))
     }
 
-    func createTestKeyPair(email: String, passphrase: String) -> PGPKeyModel {
+    func createTestKeyPair(email: String, passphrase: String) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: email, passphrase: passphrase)
+        let key = try keyGen.generate(for: email, passphrase: passphrase)
         return PGPKeyModel(from: key)
     }
 
-    func setupTestEnvironment() -> (service: EncryptionService, keyring: KeyringService, recipientKey: PGPKeyModel, senderKey: PGPKeyModel) {
+    private struct Environment {
+        let service: EncryptionService
+        let keyring: KeyringService
+        let recipientKey: PGPKeyModel
+        let senderKey: PGPKeyModel
+    }
+
+    private func setupTestEnvironment() throws -> Environment {
         let keyring = makeIsolatedKeyring()
 
-        let recipientKey = createTestKeyPair(email: "recipient@test.local", passphrase: "recipient-pass")
-        let senderKey = createTestKeyPair(email: "sender@test.local", passphrase: "sender-pass")
+        let recipientKey = try createTestKeyPair(email: "recipient@test.local", passphrase: "recipient-pass")
+        let senderKey = try createTestKeyPair(email: "sender@test.local", passphrase: "sender-pass")
 
         try? keyring.addKey(recipientKey.rawKey)
         try? keyring.addKey(senderKey.rawKey)
 
         let service = EncryptionService(keyringService: keyring)
 
-        return (service, keyring, recipientKey, senderKey)
+        return Environment(
+            service: service,
+            keyring: keyring,
+            recipientKey: recipientKey,
+            senderKey: senderKey
+        )
     }
 
     func cleanupTestKeys(keyring: KeyringService, keys: [PGPKeyModel]) {
@@ -79,14 +91,14 @@ struct EncryptionServiceTests {
 
     @Test("Encrypt data successfully")
     func testEncryptData() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        let testData = "Hello, World!".data(using: .utf8)!
+        let testData = Data("Hello, World!".utf8)
 
-        let encryptedData = try service.encrypt(
+        let encryptedData = try env.service.encrypt(
             data: testData,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: true
         )
 
@@ -100,14 +112,14 @@ struct EncryptionServiceTests {
 
     @Test("Encrypt data without armor")
     func testEncryptDataBinary() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        let testData = "Binary test".data(using: .utf8)!
+        let testData = Data("Binary test".utf8)
 
-        let encryptedData = try service.encrypt(
+        let encryptedData = try env.service.encrypt(
             data: testData,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -118,13 +130,12 @@ struct EncryptionServiceTests {
         #expect(dataString == nil || !dataString!.contains("-----BEGIN PGP"))
     }
 
-
     @Test("Encrypt data throws error with empty recipients")
     func testEncryptDataEmptyRecipients() {
         let keyring = makeIsolatedKeyring()
         let service = EncryptionService(keyringService: keyring)
 
-        let testData = "Test".data(using: .utf8)!
+        let testData = Data("Test".utf8)
 
         #expect(throws: OperationError.self) {
             try service.encrypt(data: testData, for: [])
@@ -132,12 +143,12 @@ struct EncryptionServiceTests {
     }
 
     @Test("Encrypt data throws error with invalid recipient")
-    func testEncryptDataInvalidRecipient() {
+    func testEncryptDataInvalidRecipient() throws {
         let keyring = makeIsolatedKeyring()
         let service = EncryptionService(keyringService: keyring)
 
-        let fakeKey = createTestKeyPair(email: "fake@test.local", passphrase: "pass")
-        let testData = "Test".data(using: .utf8)!
+        let fakeKey = try createTestKeyPair(email: "fake@test.local", passphrase: "pass")
+        let testData = Data("Test".utf8)
 
         #expect(throws: OperationError.self) {
             try service.encrypt(data: testData, for: [fakeKey])
@@ -146,15 +157,15 @@ struct EncryptionServiceTests {
 
     @Test("Encrypt data rejects a recipient currently marked never trusted")
     func testEncryptDataRejectsNeverTrustedRecipient() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        try keyring.updateTrustLevel(recipientKey, trustLevel: .never)
-        let staleRecipient = PGPKeyModel(copying: recipientKey, trustLevel: .unknown)
-        let testData = "Test".data(using: .utf8)!
+        try env.keyring.updateTrustLevel(env.recipientKey, trustLevel: .never)
+        let staleRecipient = PGPKeyModel(copying: env.recipientKey, trustLevel: .unknown)
+        let testData = Data("Test".utf8)
 
         do {
-            _ = try service.encrypt(data: testData, for: [staleRecipient])
+            _ = try env.service.encrypt(data: testData, for: [staleRecipient])
             Issue.record("Expected encryption to reject a never-trusted recipient")
         } catch let error as OperationError {
             guard case .recipientKeyUntrusted(let keyID) = error else {
@@ -162,25 +173,24 @@ struct EncryptionServiceTests {
                 return
             }
 
-            #expect(keyID == recipientKey.shortKeyID)
+            #expect(keyID == env.recipientKey.shortKeyID)
         } catch {
             Issue.record("Expected OperationError.recipientKeyUntrusted, got \(error)")
         }
     }
 
-
     // MARK: - Message Encryption Tests
 
     @Test("Encrypt message successfully")
     func testEncryptMessage() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let testMessage = "Secret message"
 
-        let encryptedMessage = try service.encrypt(
+        let encryptedMessage = try env.service.encrypt(
             message: testMessage,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: true
         )
 
@@ -191,14 +201,14 @@ struct EncryptionServiceTests {
 
     @Test("Encrypt message without armor returns base64")
     func testEncryptMessageBinary() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let testMessage = "Binary message"
 
-        let encryptedMessage = try service.encrypt(
+        let encryptedMessage = try env.service.encrypt(
             message: testMessage,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -210,13 +220,12 @@ struct EncryptionServiceTests {
         #expect(decoded != nil)
     }
 
-
     // MARK: - File Encryption Tests
 
     @Test("Encrypt file successfully")
     func testEncryptFile() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         // Create temp file
         let tempDir = FileManager.default.temporaryDirectory
@@ -228,9 +237,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let outputFile = try service.encrypt(
+        let outputFile = try env.service.encrypt(
             file: testFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -248,8 +257,8 @@ struct EncryptionServiceTests {
 
     @Test("Encrypt file with armor")
     func testEncryptFileArmored() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("test-armor-\(UUID().uuidString).txt")
@@ -260,9 +269,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let outputFile = try service.encrypt(
+        let outputFile = try env.service.encrypt(
             file: testFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: true
         )
 
@@ -279,8 +288,8 @@ struct EncryptionServiceTests {
 
     @Test("Encrypt file with custom output path")
     func testEncryptFileCustomOutput() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("test-custom-\(UUID().uuidString).txt")
@@ -293,9 +302,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: customOutput)
         }
 
-        let outputFile = try service.encrypt(
+        let outputFile = try env.service.encrypt(
             file: testFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             outputURL: customOutput,
             armored: false
         )
@@ -306,8 +315,8 @@ struct EncryptionServiceTests {
 
     @Test("Encrypt file uses selected directory as output folder")
     func testEncryptFileDirectoryOutput() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let outputDirectory = tempDir.appendingPathComponent("encrypt-output-\(UUID().uuidString)", isDirectory: true)
@@ -320,9 +329,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: outputDirectory)
         }
 
-        let outputFile = try service.encrypt(
+        let outputFile = try env.service.encrypt(
             file: testFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             outputURL: outputDirectory,
             armored: false
         )
@@ -331,26 +340,27 @@ struct EncryptionServiceTests {
         #expect(FileManager.default.fileExists(atPath: outputFile.path))
         #expect(outputFile.lastPathComponent.contains(testFile.lastPathComponent))
     }
+}
 
-
+extension EncryptionServiceTests {
     // MARK: - Data Decryption Tests
 
     @Test("Decrypt data successfully")
     func testDecryptData() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        let originalData = "Decrypt me!".data(using: .utf8)!
+        let originalData = Data("Decrypt me!".utf8)
 
-        let encryptedData = try service.encrypt(
+        let encryptedData = try env.service.encrypt(
             data: originalData,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
-        let decryptedData = try service.decrypt(
+        let decryptedData = try env.service.decrypt(
             data: encryptedData,
-            using: recipientKey,
+            using: env.recipientKey,
             passphrase: "recipient-pass"
         )
 
@@ -359,20 +369,20 @@ struct EncryptionServiceTests {
 
     @Test("Decrypt armored data successfully")
     func testDecryptArmoredData() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        let originalData = "Decrypt armored!".data(using: .utf8)!
+        let originalData = Data("Decrypt armored!".utf8)
 
-        let encryptedData = try service.encrypt(
+        let encryptedData = try env.service.encrypt(
             data: originalData,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: true
         )
 
-        let decryptedData = try service.decrypt(
+        let decryptedData = try env.service.decrypt(
             data: encryptedData,
-            using: recipientKey,
+            using: env.recipientKey,
             passphrase: "recipient-pass"
         )
 
@@ -381,21 +391,21 @@ struct EncryptionServiceTests {
 
     @Test("Decrypt data throws error with wrong passphrase")
     func testDecryptDataWrongPassphrase() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        let originalData = "Secret".data(using: .utf8)!
+        let originalData = Data("Secret".utf8)
 
-        let encryptedData = try service.encrypt(
+        let encryptedData = try env.service.encrypt(
             data: originalData,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
         #expect(throws: OperationError.self) {
-            try service.decrypt(
+            try env.service.decrypt(
                 data: encryptedData,
-                using: recipientKey,
+                using: env.recipientKey,
                 passphrase: "wrong-passphrase"
             )
         }
@@ -406,10 +416,10 @@ struct EncryptionServiceTests {
         let keyring = makeIsolatedKeyring()
         let service = EncryptionService(keyringService: keyring)
 
-        let recipientKey = createTestKeyPair(email: "temp@test.local", passphrase: "pass")
+        let recipientKey = try createTestKeyPair(email: "temp@test.local", passphrase: "pass")
         try keyring.addKey(recipientKey.rawKey)
 
-        let originalData = "Data".data(using: .utf8)!
+        let originalData = Data("Data".utf8)
         let encryptedData = try service.encrypt(data: originalData, for: [recipientKey], armored: false)
 
         try keyring.deleteKey(recipientKey)
@@ -423,49 +433,47 @@ struct EncryptionServiceTests {
         }
     }
 
-
     // MARK: - Message Decryption Tests
 
     @Test("Decrypt message successfully")
     func testDecryptMessage() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let originalMessage = "Secret message to decrypt"
 
-        let encryptedMessage = try service.encrypt(
+        let encryptedMessage = try env.service.encrypt(
             message: originalMessage,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: true
         )
 
-        let decryptedMessage = try service.decrypt(
+        let decryptedMessage = try env.service.decrypt(
             message: encryptedMessage,
-            using: recipientKey,
+            using: env.recipientKey,
             passphrase: "recipient-pass"
         )
 
         #expect(decryptedMessage == originalMessage)
     }
 
-
     @Test("Decrypt message with wrong passphrase throws error")
     func testDecryptMessageWrongPassphrase() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let originalMessage = "Protected message"
 
-        let encryptedMessage = try service.encrypt(
+        let encryptedMessage = try env.service.encrypt(
             message: originalMessage,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: true
         )
 
         #expect(throws: OperationError.self) {
-            try service.decrypt(
+            try env.service.decrypt(
                 message: encryptedMessage,
-                using: recipientKey,
+                using: env.recipientKey,
                 passphrase: "incorrect"
             )
         }
@@ -475,8 +483,8 @@ struct EncryptionServiceTests {
 
     @Test("Decrypt file successfully")
     func testDecryptFile() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("decrypt-original-\(UUID().uuidString).txt")
@@ -487,9 +495,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let encryptedFile = try service.encrypt(
+        let encryptedFile = try env.service.encrypt(
             file: originalFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -499,9 +507,9 @@ struct EncryptionServiceTests {
 
         try FileManager.default.removeItem(at: originalFile)
 
-        let decryptedFile = try service.decrypt(
+        let decryptedFile = try env.service.decrypt(
             file: encryptedFile,
-            using: recipientKey,
+            using: env.recipientKey,
             passphrase: "recipient-pass"
         )
 
@@ -517,8 +525,8 @@ struct EncryptionServiceTests {
 
     @Test("Decrypt armored file successfully")
     func testDecryptArmoredFile() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("decrypt-armored-\(UUID().uuidString).txt")
@@ -529,9 +537,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let encryptedFile = try service.encrypt(
+        let encryptedFile = try env.service.encrypt(
             file: originalFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: true
         )
 
@@ -543,9 +551,9 @@ struct EncryptionServiceTests {
 
         try FileManager.default.removeItem(at: originalFile)
 
-        let decryptedFile = try service.decrypt(
+        let decryptedFile = try env.service.decrypt(
             file: encryptedFile,
-            using: recipientKey,
+            using: env.recipientKey,
             passphrase: "recipient-pass"
         )
 
@@ -559,8 +567,8 @@ struct EncryptionServiceTests {
 
     @Test("Decrypt file with custom output")
     func testDecryptFileCustomOutput() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("custom-decrypt-\(UUID().uuidString).txt")
@@ -573,9 +581,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: customOutput)
         }
 
-        let encryptedFile = try service.encrypt(
+        let encryptedFile = try env.service.encrypt(
             file: originalFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -583,9 +591,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: encryptedFile)
         }
 
-        let decryptedFile = try service.decrypt(
+        let decryptedFile = try env.service.decrypt(
             file: encryptedFile,
-            using: recipientKey,
+            using: env.recipientKey,
             passphrase: "recipient-pass",
             outputURL: customOutput
         )
@@ -599,8 +607,8 @@ struct EncryptionServiceTests {
 
     @Test("Decrypt file refuses to overwrite existing default output")
     func testDecryptFileRefusesExistingDefaultOutput() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("decrypt-existing-\(UUID().uuidString).txt")
@@ -611,9 +619,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let encryptedFile = try service.encrypt(
+        let encryptedFile = try env.service.encrypt(
             file: originalFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -626,9 +634,9 @@ struct EncryptionServiceTests {
 
         var didRefuseOverwrite = false
         do {
-            _ = try service.decrypt(
+            _ = try env.service.decrypt(
                 file: encryptedFile,
-                using: recipientKey,
+                using: env.recipientKey,
                 passphrase: "recipient-pass"
             )
         } catch {
@@ -641,8 +649,8 @@ struct EncryptionServiceTests {
 
     @Test("Decrypt file with wrong passphrase throws error")
     func testDecryptFileWrongPassphrase() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("wrong-pass-\(UUID().uuidString).txt")
@@ -653,9 +661,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let encryptedFile = try service.encrypt(
+        let encryptedFile = try env.service.encrypt(
             file: originalFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -664,9 +672,9 @@ struct EncryptionServiceTests {
         }
 
         #expect(throws: OperationError.self) {
-            try service.decrypt(
+            try env.service.decrypt(
                 file: encryptedFile,
-                using: recipientKey,
+                using: env.recipientKey,
                 passphrase: "wrong-pass"
             )
         }
@@ -676,30 +684,30 @@ struct EncryptionServiceTests {
 
     @Test("TryDecrypt finds correct key and decrypts")
     func testTryDecrypt() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        let originalData = "Try decrypt test".data(using: .utf8)!
+        let originalData = Data("Try decrypt test".utf8)
 
-        let encryptedData = try service.encrypt(
+        let encryptedData = try env.service.encrypt(
             data: originalData,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
-        let (decryptedData, foundKey) = try service.tryDecrypt(
+        let (decryptedData, foundKey) = try env.service.tryDecrypt(
             data: encryptedData,
             passphrase: "recipient-pass"
         )
 
         #expect(decryptedData == originalData)
-        #expect(foundKey.fingerprint == recipientKey.fingerprint)
+        #expect(foundKey.fingerprint == env.recipientKey.fingerprint)
     }
 
     @Test("TryDecrypt file uses matching key and writes into selected directory")
     func testTryDecryptFileToDirectoryOutput() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let outputDirectory = tempDir.appendingPathComponent("decrypt-output-\(UUID().uuidString)", isDirectory: true)
@@ -713,16 +721,16 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: outputDirectory)
         }
 
-        let encryptedFile = try service.encrypt(file: originalFile, for: [recipientKey], armored: false)
+        let encryptedFile = try env.service.encrypt(file: originalFile, for: [env.recipientKey], armored: false)
         defer { try? FileManager.default.removeItem(at: encryptedFile) }
 
-        let (decryptedFile, foundKey) = try service.tryDecrypt(
+        let (decryptedFile, foundKey) = try env.service.tryDecrypt(
             file: encryptedFile,
             passphrase: "recipient-pass",
             outputURL: outputDirectory
         )
 
-        #expect(foundKey.fingerprint == recipientKey.fingerprint)
+        #expect(foundKey.fingerprint == env.recipientKey.fingerprint)
         #expect(decryptedFile.deletingLastPathComponent() == outputDirectory)
         #expect(FileManager.default.fileExists(atPath: decryptedFile.path))
         let decryptedContent = try String(contentsOf: decryptedFile, encoding: .utf8)
@@ -731,19 +739,19 @@ struct EncryptionServiceTests {
 
     @Test("TryDecrypt reports invalid passphrase when matching key rejects passphrase")
     func testTryDecryptInvalidPassphrase() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        let originalData = "No valid key".data(using: .utf8)!
+        let originalData = Data("No valid key".utf8)
 
-        let encryptedData = try service.encrypt(
+        let encryptedData = try env.service.encrypt(
             data: originalData,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
         do {
-            _ = try service.tryDecrypt(data: encryptedData, passphrase: "wrong-passphrase")
+            _ = try env.service.tryDecrypt(data: encryptedData, passphrase: "wrong-passphrase")
             Issue.record("Expected invalid passphrase")
         } catch OperationError.invalidPassphrase {
         } catch {
@@ -755,34 +763,34 @@ struct EncryptionServiceTests {
 
     @Test("Full encrypt-decrypt round trip for data")
     func testDataRoundTrip() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
-        let originalData = "Round trip test data 🔐".data(using: .utf8)!
+        let originalData = Data("Round trip test data 🔐".utf8)
 
-        let encrypted = try service.encrypt(data: originalData, for: [recipientKey])
-        let decrypted = try service.decrypt(data: encrypted, using: recipientKey, passphrase: "recipient-pass")
+        let encrypted = try env.service.encrypt(data: originalData, for: [env.recipientKey])
+        let decrypted = try env.service.decrypt(data: encrypted, using: env.recipientKey, passphrase: "recipient-pass")
 
         #expect(decrypted == originalData)
     }
 
     @Test("Full encrypt-decrypt round trip for message")
     func testMessageRoundTrip() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let originalMessage = "Round trip message with emoji 🚀"
 
-        let encrypted = try service.encrypt(message: originalMessage, for: [recipientKey])
-        let decrypted = try service.decrypt(message: encrypted, using: recipientKey, passphrase: "recipient-pass")
+        let encrypted = try env.service.encrypt(message: originalMessage, for: [env.recipientKey])
+        let decrypted = try env.service.decrypt(message: encrypted, using: env.recipientKey, passphrase: "recipient-pass")
 
         #expect(decrypted == originalMessage)
     }
 
     @Test("Full encrypt-decrypt round trip for file")
     func testFileRoundTrip() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("roundtrip-\(UUID().uuidString).txt")
@@ -793,12 +801,12 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let encrypted = try service.encrypt(file: originalFile, for: [recipientKey], armored: true)
+        let encrypted = try env.service.encrypt(file: originalFile, for: [env.recipientKey], armored: true)
         defer { try? FileManager.default.removeItem(at: encrypted) }
 
         try FileManager.default.removeItem(at: originalFile)
 
-        let decrypted = try service.decrypt(file: encrypted, using: recipientKey, passphrase: "recipient-pass")
+        let decrypted = try env.service.decrypt(file: encrypted, using: env.recipientKey, passphrase: "recipient-pass")
         defer { try? FileManager.default.removeItem(at: decrypted) }
 
         let decryptedContent = try String(contentsOf: decrypted, encoding: .utf8)
@@ -810,8 +818,8 @@ struct EncryptionServiceTests {
         let keyring = makeIsolatedKeyring()
         let service = EncryptionService(keyringService: keyring)
 
-        let recipient1 = createTestKeyPair(email: "recipient1@test.local", passphrase: "pass1")
-        let recipient2 = createTestKeyPair(email: "recipient2@test.local", passphrase: "pass2")
+        let recipient1 = try createTestKeyPair(email: "recipient1@test.local", passphrase: "pass1")
+        let recipient2 = try createTestKeyPair(email: "recipient2@test.local", passphrase: "pass2")
 
         try keyring.addKey(recipient1.rawKey)
         try keyring.addKey(recipient2.rawKey)
@@ -834,13 +842,15 @@ struct EncryptionServiceTests {
         #expect(decrypted1 == originalMessage)
         #expect(decrypted2 == originalMessage)
     }
+}
 
+extension EncryptionServiceTests {
     // MARK: - Large File Encryption with Progress Tracking
 
     @Test("Encrypt large file with progress tracking")
     func testEncryptLargeFileWithProgress() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("large-file-\(UUID().uuidString).dat")
@@ -854,9 +864,9 @@ struct EncryptionServiceTests {
 
         var progressValues: [Double] = []
 
-        let outputFile = try service.encrypt(
+        let outputFile = try env.service.encrypt(
             file: testFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false,
             progressCallback: { progress in
                 progressValues.append(progress)
@@ -877,15 +887,15 @@ struct EncryptionServiceTests {
         #expect(progressValues.contains(0.7))
         // File-mode crypto streams via librnp; progress is monotonic and only
         // reaches 1.0 after the output is durably written.
-        for index in 0..<max(progressValues.count - 1, 0) {
+        for index in 0 ..< max(progressValues.count - 1, 0) {
             #expect(progressValues[index] <= progressValues[index + 1])
         }
     }
 
     @Test("Decrypt large file with progress tracking")
     func testDecryptLargeFileWithProgress() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("decrypt-large-\(UUID().uuidString).dat")
@@ -897,9 +907,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let encryptedFile = try service.encrypt(
+        let encryptedFile = try env.service.encrypt(
             file: originalFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -911,9 +921,9 @@ struct EncryptionServiceTests {
 
         try FileManager.default.removeItem(at: originalFile)
 
-        let decryptedFile = try service.decrypt(
+        let decryptedFile = try env.service.decrypt(
             file: encryptedFile,
-            using: recipientKey,
+            using: env.recipientKey,
             passphrase: "recipient-pass",
             progressCallback: { progress in
                 progressValues.append(progress)
@@ -934,7 +944,7 @@ struct EncryptionServiceTests {
         #expect(progressValues.contains(0.7))
         // File-mode crypto streams via librnp; progress is monotonic and only
         // reaches 1.0 after the output is durably written.
-        for index in 0..<max(progressValues.count - 1, 0) {
+        for index in 0 ..< max(progressValues.count - 1, 0) {
             #expect(progressValues[index] <= progressValues[index + 1])
         }
 
@@ -944,8 +954,8 @@ struct EncryptionServiceTests {
 
     @Test("Progress values are reported in correct order")
     func testProgressValuesInOrder() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("progress-order-\(UUID().uuidString).dat")
@@ -959,9 +969,9 @@ struct EncryptionServiceTests {
 
         var progressValues: [Double] = []
 
-        let outputFile = try service.encrypt(
+        let outputFile = try env.service.encrypt(
             file: testFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false,
             progressCallback: { progress in
                 progressValues.append(progress)
@@ -976,23 +986,23 @@ struct EncryptionServiceTests {
         #expect(progressValues.first == 0.0)
         #expect(progressValues.last == 1.0)
 
-        for i in 0..<progressValues.count - 1 {
+        for i in 0 ..< progressValues.count - 1 {
             #expect(progressValues[i] <= progressValues[i + 1])
         }
     }
 
     @Test("Streaming round trip preserves armored file content")
     func testStreamingRoundTripArmored() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let original = tempDir.appendingPathComponent("stream-\(UUID().uuidString).bin")
-        let content = Data((0..<(64 * 1024)).map { UInt8($0 & 0xFF) })
+        let content = Data((0 ..< (64 * 1024)).map { UInt8($0 & 0xFF) })
         try content.write(to: original)
         defer { try? FileManager.default.removeItem(at: original) }
 
-        let encrypted = try service.encrypt(file: original, for: [recipientKey], armored: true)
+        let encrypted = try env.service.encrypt(file: original, for: [env.recipientKey], armored: true)
         defer { try? FileManager.default.removeItem(at: encrypted) }
         #expect(encrypted.pathExtension == "asc")
         let armored = try Data(contentsOf: encrypted)
@@ -1001,43 +1011,43 @@ struct EncryptionServiceTests {
         // Decrypt to an explicit fresh path so it does not collide with the still
         // present original (whose name the default derivation would reproduce).
         let decryptedOut = tempDir.appendingPathComponent("stream-dec-\(UUID().uuidString).bin")
-        let decrypted = try service.decrypt(file: encrypted, using: recipientKey, passphrase: "recipient-pass", outputURL: decryptedOut)
+        let decrypted = try env.service.decrypt(file: encrypted, using: env.recipientKey, passphrase: "recipient-pass", outputURL: decryptedOut)
         defer { try? FileManager.default.removeItem(at: decrypted) }
         #expect(try Data(contentsOf: decrypted) == content)
     }
 
     @Test("File encryption never overwrites an existing destination")
     func testEncryptDoesNotOverwriteExistingDestination() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let original = tempDir.appendingPathComponent("ow-\(UUID().uuidString).bin")
         try Data(repeating: 0x01, count: 4096).write(to: original)
         defer { try? FileManager.default.removeItem(at: original) }
 
-        let first = try service.encrypt(file: original, for: [recipientKey], armored: false)
+        let first = try env.service.encrypt(file: original, for: [env.recipientKey], armored: false)
         defer { try? FileManager.default.removeItem(at: first) }
         let before = try Data(contentsOf: first)
 
         // Re-encrypting resolves to the same destination, which now exists.
         #expect(throws: (any Error).self) {
-            _ = try service.encrypt(file: original, for: [recipientKey], armored: false)
+            _ = try env.service.encrypt(file: original, for: [env.recipientKey], armored: false)
         }
         #expect(try Data(contentsOf: first) == before)
     }
 
     @Test("Failed decryption leaves no partial or temp output")
     func testDecryptFailureLeavesNoPartialOutput() throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let original = tempDir.appendingPathComponent("fail-src-\(UUID().uuidString).bin")
         try Data(repeating: 0x09, count: 4096).write(to: original)
         defer { try? FileManager.default.removeItem(at: original) }
 
-        let encrypted = try service.encrypt(file: original, for: [recipientKey], armored: false)
+        let encrypted = try env.service.encrypt(file: original, for: [env.recipientKey], armored: false)
         defer { try? FileManager.default.removeItem(at: encrypted) }
 
         let outputDir = tempDir.appendingPathComponent("fail-dir-\(UUID().uuidString)", isDirectory: true)
@@ -1046,7 +1056,7 @@ struct EncryptionServiceTests {
         let output = outputDir.appendingPathComponent("out.dat")
 
         #expect(throws: (any Error).self) {
-            _ = try service.decrypt(file: encrypted, using: recipientKey, passphrase: "WRONG-PASSPHRASE", outputURL: output)
+            _ = try env.service.decrypt(file: encrypted, using: env.recipientKey, passphrase: "WRONG-PASSPHRASE", outputURL: output)
         }
         // No final output, and no leftover temporary .part file.
         let remaining = (try? FileManager.default.contentsOfDirectory(atPath: outputDir.path)) ?? []
@@ -1055,8 +1065,8 @@ struct EncryptionServiceTests {
 
     @Test("Async encrypt large file with progress tracking")
     func testAsyncEncryptLargeFileWithProgress() async throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("async-large-\(UUID().uuidString).dat")
@@ -1070,9 +1080,9 @@ struct EncryptionServiceTests {
 
         let progressRecorder = ProgressRecorder()
 
-        let outputFile = try await service.encryptAsync(
+        let outputFile = try await env.service.encryptAsync(
             file: testFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false,
             progressCallback: { progress in
                 progressRecorder.append(progress)
@@ -1092,8 +1102,8 @@ struct EncryptionServiceTests {
 
     @Test("Async decrypt large file with progress tracking")
     func testAsyncDecryptLargeFileWithProgress() async throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("async-decrypt-large-\(UUID().uuidString).dat")
@@ -1105,9 +1115,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let encryptedFile = try service.encrypt(
+        let encryptedFile = try env.service.encrypt(
             file: originalFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -1119,9 +1129,9 @@ struct EncryptionServiceTests {
 
         try FileManager.default.removeItem(at: originalFile)
 
-        let decryptedFile = try await service.decryptAsync(
+        let decryptedFile = try await env.service.decryptAsync(
             file: encryptedFile,
-            using: recipientKey,
+            using: env.recipientKey,
             passphrase: "recipient-pass",
             progressCallback: { progress in
                 progressRecorder.append(progress)
@@ -1144,8 +1154,8 @@ struct EncryptionServiceTests {
 
     @Test("Try decrypt async uses key snapshot when keyring changes during file decrypt")
     func testTryDecryptAsyncUsesSnapshotWhenKeyringChangesDuringFileDecrypt() async throws {
-        let (service, keyring, recipientKey, senderKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [recipientKey, senderKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.recipientKey, env.senderKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("snapshot-decrypt-\(UUID().uuidString).txt")
@@ -1159,9 +1169,9 @@ struct EncryptionServiceTests {
             try? FileManager.default.removeItem(at: outputDirectory)
         }
 
-        let encryptedFile = try service.encrypt(
+        let encryptedFile = try env.service.encrypt(
             file: originalFile,
-            for: [recipientKey],
+            for: [env.recipientKey],
             armored: false
         )
 
@@ -1170,14 +1180,14 @@ struct EncryptionServiceTests {
         }
 
         let deletionCompleted = DispatchSemaphore(value: 0)
-        let (decryptedFile, decryptingKey) = try await service.tryDecryptAsync(
+        let (decryptedFile, decryptingKey) = try await env.service.tryDecryptAsync(
             file: encryptedFile,
             passphrase: "recipient-pass",
             outputURL: outputDirectory,
             progressCallback: { progress in
                 if progress == 0.3 {
                     Task { @MainActor in
-                        try? keyring.deleteKey(recipientKey)
+                        try? env.keyring.deleteKey(env.recipientKey)
                         deletionCompleted.signal()
                     }
                 }
@@ -1188,9 +1198,8 @@ struct EncryptionServiceTests {
             waitForSemaphore(deletionCompleted, timeout: .now() + 5)
         }.value
         #expect(deletionResult == .success)
-        #expect(keyring.key(withFingerprint: recipientKey.fingerprint) == nil)
-        #expect(decryptingKey.fingerprint == recipientKey.fingerprint)
+        #expect(env.keyring.key(withFingerprint: env.recipientKey.fingerprint) == nil)
+        #expect(decryptingKey.fingerprint == env.recipientKey.fingerprint)
         #expect(try String(contentsOf: decryptedFile, encoding: .utf8) == originalContent)
     }
-
 }

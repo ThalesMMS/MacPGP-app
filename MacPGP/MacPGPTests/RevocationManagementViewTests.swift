@@ -1,7 +1,7 @@
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @MainActor
 @Suite("RevocationManagementView Tests")
@@ -11,7 +11,7 @@ struct RevocationManagementViewTests {
         let source = try revocationManagementSource()
         let managementStart = try #require(source.range(of: "private func managementContent")?.lowerBound)
         let formStart = try #require(source.range(of: "private func formView")?.lowerBound)
-        let managementContent = source[managementStart..<formStart]
+        let managementContent = source[managementStart ..< formStart]
 
         #expect(managementContent.contains(".fileExporter("))
     }
@@ -19,7 +19,7 @@ struct RevocationManagementViewTests {
     @Test("generated revocation certificate remains available after success transition")
     func generatedRevocationCertificateRemainsAvailableAfterSuccessTransition() async throws {
         let passphrase = "TestPassword123!"
-        let key = makeSecretKey(passphrase: passphrase)
+        let key = try makeSecretKey(passphrase: passphrase)
         let keyring = KeyringService(
             persistence: KeyringPersistence(
                 directoryOverride: FileManager.default.temporaryDirectory
@@ -53,9 +53,9 @@ struct RevocationManagementViewTests {
         return try String(contentsOf: sourceURL, encoding: .utf8)
     }
 
-    private func makeSecretKey(passphrase: String) -> PGPKeyModel {
+    private func makeSecretKey(passphrase: String) throws -> PGPKeyModel {
         let generator = KeyGenerator()
         generator.keyBitsLength = 2048
-        return PGPKeyModel(from: try! generator.generate(for: "revocation-management@example.com", passphrase: passphrase))
+        return PGPKeyModel(from: try generator.generate(for: "revocation-management@example.com", passphrase: passphrase))
     }
 }

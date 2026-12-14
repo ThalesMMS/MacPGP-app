@@ -1,6 +1,6 @@
 import Foundation
-import Testing
 @testable import MacPGP
+import Testing
 
 @MainActor
 @Suite("SessionStateManager Tests")
@@ -95,8 +95,8 @@ struct SessionStateManagerTests {
         state.clearAll()
 
         #expect(state.encryptOutputFiles.isEmpty)
-        #expect(state.encryptOutputText == "")
-        #expect(state.encryptInputText == "")
+        #expect(state.encryptOutputText.isEmpty)
+        #expect(state.encryptInputText.isEmpty)
         #expect(state.encryptionProgress == 0.0)
     }
 
@@ -110,7 +110,7 @@ struct SessionStateManagerTests {
         state.clearAll()
 
         #expect(state.decryptOutputFiles.isEmpty)
-        #expect(state.decryptOutputText == "")
+        #expect(state.decryptOutputText.isEmpty)
         #expect(state.decryptionProgress == 0.0)
     }
 
@@ -124,8 +124,8 @@ struct SessionStateManagerTests {
         state.clearAll()
 
         #expect(state.signOutputFiles.isEmpty)
-        #expect(state.signOutputText == "")
-        #expect(state.signInputText == "")
+        #expect(state.signOutputText.isEmpty)
+        #expect(state.signInputText.isEmpty)
     }
 
     // MARK: - Mutability
@@ -133,7 +133,7 @@ struct SessionStateManagerTests {
     @Test("encryptOutputFiles can hold multiple URLs")
     func testEncryptOutputFilesAcceptsMultipleURLs() {
         let state = SessionStateManager()
-        let urls = (1...5).map { URL(fileURLWithPath: "/tmp/file\($0).asc") }
+        let urls = (1 ... 5).map { URL(fileURLWithPath: "/tmp/file\($0).asc") }
         state.encryptOutputFiles = urls
         #expect(state.encryptOutputFiles.count == 5)
         #expect(state.encryptOutputFiles == urls)

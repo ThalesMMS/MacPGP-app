@@ -1,7 +1,7 @@
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @MainActor
 @Suite("ServicesProvider Tests")
@@ -15,7 +15,7 @@ struct ServicesProviderTests {
         #expect(provider.availableDecryptionKeys().isEmpty)
         #expect(provider.availableSigningKeys().isEmpty)
 
-        let key = makeSecretKey(email: "services-provider-\(UUID().uuidString)@example.com")
+        let key = try makeSecretKey(email: "services-provider-\(UUID().uuidString)@example.com")
         try keyring.addKey(key.rawKey)
 
         #expect(provider.availableEncryptionKeys().contains { $0.fingerprint == key.fingerprint })
@@ -37,9 +37,9 @@ struct ServicesProviderTests {
         return KeyringService(persistence: KeyringPersistence(directoryOverride: directory))
     }
 
-    private func makeSecretKey(email: String) -> PGPKeyModel {
+    private func makeSecretKey(email: String) throws -> PGPKeyModel {
         let generator = KeyGenerator()
         generator.keyBitsLength = 2048
-        return PGPKeyModel(from: try! generator.generate(for: email, passphrase: "TestPassword123!"))
+        return PGPKeyModel(from: try generator.generate(for: email, passphrase: "TestPassword123!"))
     }
 }

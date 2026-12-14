@@ -11,9 +11,9 @@
 //
 
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @Suite("Integrity protection (#171)")
 struct IntegrityProtectionTests {

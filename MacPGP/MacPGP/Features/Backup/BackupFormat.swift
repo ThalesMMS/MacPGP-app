@@ -1,13 +1,13 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 nonisolated enum BackupVersion: String, Codable, Sendable {
     case v1 = "1.0"
 }
 
 nonisolated enum BackupEncryptionType: String, Codable, Sendable {
-    case none = "none"
-    case aes256 = "aes256"
+    case none
+    case aes256
 }
 
 nonisolated struct BackupFormat: Codable, Identifiable, Sendable {

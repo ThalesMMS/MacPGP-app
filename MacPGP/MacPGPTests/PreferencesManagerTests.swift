@@ -1,6 +1,6 @@
 import Foundation
-import Testing
 @testable import MacPGP
+import Testing
 
 @MainActor
 @Suite("PreferencesManager Tests", .serialized, .serializedGlobalDefaults)

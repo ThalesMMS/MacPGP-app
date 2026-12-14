@@ -139,9 +139,11 @@ final class SignViewModel: SensitiveSessionState {
                         message: inputText,
                         using: key,
                         passphrase: enteredPassphrase,
-                        cleartext: cleartextSignature,
-                        detached: detachedSignature,
-                        armored: armorOutput
+                        options: MessageSigningOptions(
+                            cleartext: cleartextSignature,
+                            detached: detachedSignature,
+                            armored: armorOutput
+                        )
                     )
                     try Task.checkCancellation()
                     guard signRunID == runID else { return }
@@ -158,9 +160,7 @@ final class SignViewModel: SensitiveSessionState {
                         file: fileURL,
                         using: key,
                         passphrase: enteredPassphrase,
-                        detached: detachedSignature,
-                        outputURL: nil,
-                        armored: armorOutput,
+                        options: FileSigningOptions(detached: detachedSignature, outputURL: nil, armored: armorOutput),
                         commitGate: gate
                     )
                     try Task.checkCancellation()

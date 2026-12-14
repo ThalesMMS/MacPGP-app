@@ -1,7 +1,7 @@
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 private final class BundleToken: NSObject {}
 
@@ -26,13 +26,13 @@ struct PGPKeyModelTests {
         case emptyFixture(String)
     }
 
-    private func generateRSAKeyFixture(keySize: Int) -> GeneratedKeyFixture {
+    private func generateRSAKeyFixture(keySize: Int) throws -> GeneratedKeyFixture {
         let keyGenerator = KeyGenerator()
         keyGenerator.keyAlgorithm = .RSA
         keyGenerator.keyBitsLength = Int32(keySize)
 
         let startedAt = Date()
-        let key = try! keyGenerator.generate(
+        let key = try keyGenerator.generate(
             for: "pgp-key-model-\(keySize)-\(UUID().uuidString)@example.com",
             passphrase: "TestPassword123!"
         )
@@ -52,7 +52,7 @@ struct PGPKeyModelTests {
         let passphrase = "TestPassword123!"
         let keyGenerator = KeyGenerator()
         keyGenerator.keyBitsLength = 2048
-        let key = try! keyGenerator.generate(
+        let key = try keyGenerator.generate(
             for: "pgp-key-expiration-\(UUID().uuidString)@example.com",
             passphrase: passphrase
         )
@@ -102,8 +102,8 @@ struct PGPKeyModelTests {
     }
 
     @Test("PGPKeyModel extracts RSA metadata from generated keys", arguments: [2048, 3072, 4096])
-    func testExtractsRSAMetadataFromGeneratedKeys(keySize: Int) {
-        let fixture = generateRSAKeyFixture(keySize: keySize)
+    func testExtractsRSAMetadataFromGeneratedKeys(keySize: Int) throws {
+        let fixture = try generateRSAKeyFixture(keySize: keySize)
 
         #expect(fixture.model.algorithm == .rsa)
         #expect(fixture.model.keySize == fixture.requestedKeySize)
@@ -127,8 +127,8 @@ struct PGPKeyModelTests {
     }
 
     @Test("PGPKeyModel algorithmDescription matches extracted metadata")
-    func testAlgorithmDescriptionMatchesExtractedMetadata() {
-        let fixture = generateRSAKeyFixture(keySize: 2048)
+    func testAlgorithmDescriptionMatchesExtractedMetadata() throws {
+        let fixture = try generateRSAKeyFixture(keySize: 2048)
 
         #expect(fixture.model.algorithmDescription == "RSA 2048")
     }
@@ -182,8 +182,8 @@ struct PGPKeyModelTests {
     // MARK: - Copying Initializer with trustLevel Tests
 
     @Test("Copying init preserves all properties when no overrides provided")
-    func testCopyingInitPreservesAllProperties() {
-        let fixture = generateRSAKeyFixture(keySize: 2048)
+    func testCopyingInitPreservesAllProperties() throws {
+        let fixture = try generateRSAKeyFixture(keySize: 2048)
         let original = fixture.model
 
         let copied = PGPKeyModel(copying: original)
@@ -201,10 +201,10 @@ struct PGPKeyModelTests {
     }
 
     @Test("Copying init overrides trustLevel when explicitly provided")
-    func testCopyingInitOverridesTrustLevel() {
+    func testCopyingInitOverridesTrustLevel() throws {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-override@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-override@test.local", passphrase: "pass")
         let original = PGPKeyModel(
             from: rawKey,
             isVerified: false,
@@ -220,10 +220,10 @@ struct PGPKeyModelTests {
     }
 
     @Test("Copying init uses source trustLevel when nil override provided")
-    func testCopyingInitUsesSourceTrustLevelWhenNilOverride() {
+    func testCopyingInitUsesSourceTrustLevelWhenNilOverride() throws {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-nil-override@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-nil-override@test.local", passphrase: "pass")
         let original = PGPKeyModel(
             from: rawKey,
             isVerified: false,
@@ -238,10 +238,10 @@ struct PGPKeyModelTests {
     }
 
     @Test("Copying init can set each supported trust level")
-    func testCopyingInitAllTrustLevels() {
+    func testCopyingInitAllTrustLevels() throws {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-all-levels@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-all-levels@test.local", passphrase: "pass")
         let original = PGPKeyModel(from: rawKey)
 
         let trustLevels: [TrustLevel] = [.unknown, .never, .marginal, .full, .ultimate]
@@ -253,10 +253,10 @@ struct PGPKeyModelTests {
     }
 
     @Test("Copying init trustLevel override does not affect other properties")
-    func testCopyingInitTrustLevelOverridePreservesOtherProperties() {
+    func testCopyingInitTrustLevelOverridePreservesOtherProperties() throws {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-identity-preserved@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-identity-preserved@test.local", passphrase: "pass")
         let original = PGPKeyModel(
             from: rawKey,
             isVerified: true,

@@ -4,16 +4,16 @@
 //
 
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @Suite("PGPDecryption Tests")
 struct PGPDecryptionTests {
 
     @Test("decrypt returns plaintext with a matching secret key")
     func testDecryptWithMatchingSecretKey() throws {
-        let key = makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
+        let key = try makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
         let plaintext = Data("shared decrypt plaintext".utf8)
         let encrypted = try RNP.encrypt(plaintext, addSignature: false, using: [key])
 
@@ -28,8 +28,8 @@ struct PGPDecryptionTests {
 
     @Test("decrypt with any secret key returns the key that succeeds")
     func testDecryptWithAnySecretKeyReturnsMatchingKey() throws {
-        let unrelatedKey = makeKey(email: "unrelated@test.local", passphrase: "unrelated-pass")
-        let recipientKey = makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
+        let unrelatedKey = try makeKey(email: "unrelated@test.local", passphrase: "unrelated-pass")
+        let recipientKey = try makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
         let plaintext = Data("shared decrypt key selection".utf8)
         let encrypted = try RNP.encrypt(plaintext, addSignature: false, using: [recipientKey])
 
@@ -45,7 +45,7 @@ struct PGPDecryptionTests {
 
     @Test("decrypt with any secret key reports invalid passphrase")
     func testDecryptWithAnySecretKeyReportsInvalidPassphrase() throws {
-        let key = makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
+        let key = try makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
         let encrypted = try RNP.encrypt(Data("secret".utf8), addSignature: false, using: [key])
 
         do {
@@ -63,7 +63,7 @@ struct PGPDecryptionTests {
 
     @Test("decrypt with any secret key reports missing secret keys")
     func testDecryptWithAnySecretKeyReportsMissingSecretKeys() throws {
-        let key = makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
+        let key = try makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
         guard let publicKey = key.publicKey else {
             Issue.record("Expected generated key to include public key")
             return
@@ -85,7 +85,7 @@ struct PGPDecryptionTests {
 
     @Test("decrypt reports malformed input as decryption failure")
     func testDecryptReportsMalformedInputAsDecryptionFailure() throws {
-        let key = makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
+        let key = try makeKey(email: "recipient@test.local", passphrase: "recipient-pass")
 
         do {
             _ = try PGPDecryption.decrypt(
@@ -106,7 +106,7 @@ struct PGPDecryptionTests {
 
     @Test("empty plaintext round-trips through encryption and decryption (#179)")
     func testEmptyPlaintextRoundTrip() throws {
-        let key = makeKey(email: "empty@test.local", passphrase: "empty-pass")
+        let key = try makeKey(email: "empty@test.local", passphrase: "empty-pass")
         let encrypted = try RNP.encrypt(Data(), addSignature: false, using: [key])
 
         #expect(!encrypted.isEmpty)
@@ -115,16 +115,16 @@ struct PGPDecryptionTests {
 
     @Test("empty data can be signed and verified (#179)")
     func testEmptyDataSignature() throws {
-        let key = makeKey(email: "empty-sign@test.local", passphrase: "empty-pass")
+        let key = try makeKey(email: "empty-sign@test.local", passphrase: "empty-pass")
         let signature = try RNP.sign(Data(), detached: true, using: [key], passphraseForKey: { _ in "empty-pass" })
 
         let inspection = try RNP.inspect(Data(), withSignature: signature, using: [key])
         #expect(inspection.signatures.first?.isValid == true)
     }
 
-    private func makeKey(email: String, passphrase: String) -> Key {
+    private func makeKey(email: String, passphrase: String) throws -> Key {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        return try! keyGen.generate(for: email, passphrase: passphrase)
+        return try keyGen.generate(for: email, passphrase: passphrase)
     }
 }

@@ -1,6 +1,6 @@
+@testable import MacPGP
 import SwiftUI
 import Testing
-@testable import MacPGP
 
 @Suite("TrustLevel Presentation Tests")
 struct TrustLevelPresentationTests {

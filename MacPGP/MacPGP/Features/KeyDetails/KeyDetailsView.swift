@@ -116,7 +116,11 @@ struct KeyDetailsView: View {
         }
         .alert(alertTitle, isPresented: $showingAlert) {
             if cleanupRetryKey != nil {
-                Button(String(localized: "keyring.retry_cleanup", defaultValue: "Retry Cleanup", comment: "Button to retry deleted-key metadata and Keychain cleanup")) {
+                Button(String(
+                    localized: "keyring.retry_cleanup",
+                    defaultValue: "Retry Cleanup",
+                    comment: "Button to retry deleted-key metadata and Keychain cleanup"
+                )) {
                     retryDeletedKeyCleanup()
                 }
             }
@@ -196,7 +200,10 @@ struct KeyDetailsView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: currentKey.trustLevel.iconName)
-                            Text(String.localizedStringWithFormat(NSLocalizedString("keydetails.trust_inline_format", comment: ""), currentKey.trustLevel.displayName))
+                            Text(String.localizedStringWithFormat(
+                                NSLocalizedString("keydetails.trust_inline_format", comment: ""),
+                                currentKey.trustLevel.displayName
+                            ))
                         }
                         .font(.caption)
                         .fontWeight(.medium)
@@ -352,8 +359,16 @@ struct KeyDetailsView: View {
         let result = keyringService.cleanupDeletedKeyArtifacts(for: key)
         if result.cleanupFailures.isEmpty {
             cleanupRetryKey = nil
-            alertTitle = String(localized: "keyring.cleanup_complete_title", defaultValue: "Cleanup Complete", comment: "Title after retrying deleted-key cleanup")
-            alertMessage = String(localized: "keyring.cleanup_complete_message", defaultValue: "Cleanup completed.", comment: "Message after retrying deleted-key cleanup")
+            alertTitle = String(
+                localized: "keyring.cleanup_complete_title",
+                defaultValue: "Cleanup Complete",
+                comment: "Title after retrying deleted-key cleanup"
+            )
+            alertMessage = String(
+                localized: "keyring.cleanup_complete_message",
+                defaultValue: "Cleanup completed.",
+                comment: "Message after retrying deleted-key cleanup"
+            )
             showingAlert = true
         } else {
             presentCleanupWarningIfNeeded(result, retryKey: key)
@@ -367,7 +382,11 @@ struct KeyDetailsView: View {
         }
 
         cleanupRetryKey = retryKey
-        alertTitle = String(localized: "keyring.cleanup_warning_title", defaultValue: "Cleanup Warning", comment: "Title for non-fatal deleted-key cleanup warning")
+        alertTitle = String(
+            localized: "keyring.cleanup_warning_title",
+            defaultValue: "Cleanup Warning",
+            comment: "Title for non-fatal deleted-key cleanup warning"
+        )
         alertMessage = warning
         showingAlert = true
     }

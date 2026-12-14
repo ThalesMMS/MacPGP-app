@@ -8,8 +8,8 @@
 //
 
 import Foundation
-import Testing
 @testable import MacPGP
+import Testing
 
 @MainActor
 final class FakeSignatureService: SignatureServicing {
@@ -24,14 +24,25 @@ final class FakeSignatureService: SignatureServicing {
     private(set) var startedCalls = 0
     private(set) var completedCalls = 0
 
-    func signAsync(message: String, using key: PGPKeyModel, passphrase: String, cleartext: Bool, detached: Bool, armored: Bool) async throws -> String {
+    func signAsync(
+        message: String,
+        using key: PGPKeyModel,
+        passphrase: String,
+        options: MessageSigningOptions
+    ) async throws -> String {
         startedCalls += 1
         await gateIfNeeded()
         completedCalls += 1
         return try signMessageResult.get()
     }
 
-    func signAsync(file: URL, using key: PGPKeyModel, passphrase: String, detached: Bool, outputURL: URL?, armored: Bool, commitGate: FileCommitGate?) async throws -> URL {
+    func signAsync(
+        file: URL,
+        using key: PGPKeyModel,
+        passphrase: String,
+        options: FileSigningOptions,
+        commitGate: FileCommitGate?
+    ) async throws -> URL {
         startedCalls += 1
         await gateIfNeeded()
         completedCalls += 1
@@ -79,7 +90,7 @@ final class FakeSignatureService: SignatureServicing {
 
 @MainActor
 func waitUntil(_ description: String = "condition", _ condition: @MainActor () -> Bool) async {
-    for _ in 0..<400 {
+    for _ in 0 ..< 400 {
         if condition() { return }
         try? await Task.sleep(nanoseconds: 5_000_000)
     }

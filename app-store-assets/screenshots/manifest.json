@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "description": "Mapping of each Mac App Store screenshot to its feature claim and the signed release candidate it was captured from. Provenance fields are populated at capture time by scripts/record-screenshot-provenance.sh; scripts/check-screenshots.sh validates this manifest and the captured PNGs.",
+  "target": {
+    "requiredDimensions": "2880x1800",
+    "fileType": "png",
+    "appearances": ["light", "dark"],
+    "namingConvention": "{sequence:02d}-{subject}-{appearance}.png"
+  },
+  "build": {
+    "appVersion": "TBD-at-capture",
+    "buildNumber": "TBD-at-capture",
+    "gitCommit": "TBD-at-capture",
+    "archiveIdentifier": "TBD-at-capture",
+    "macOSVersion": "TBD-at-capture",
+    "hardwareModel": "TBD-at-capture",
+    "displayScale": "TBD-at-capture",
+    "capturedAt": "TBD-at-capture",
+    "capturedBy": "TBD-at-capture"
+  },
+  "screenshots": [
+    {
+      "sequence": 1,
+      "subject": "key-list",
+      "optional": false,
+      "featureClaim": "Keyring list of imported and generated OpenPGP keys",
+      "files": { "light": "light/01-key-list-light.png", "dark": "dark/01-key-list-dark.png" }
+    },
+    {
+      "sequence": 2,
+      "subject": "key-details",
+      "optional": false,
+      "featureClaim": "Key details with fingerprint, user IDs, and expiration",
+      "files": { "light": "light/02-key-details-light.png", "dark": "dark/02-key-details-dark.png" }
+    },
+    {
+      "sequence": 3,
+      "subject": "message-encryption",
+      "optional": false,
+      "featureClaim": "Encrypting a message to one or more recipients",
+      "files": { "light": "light/03-message-encryption-light.png", "dark": "dark/03-message-encryption-dark.png" }
+    },
+    {
+      "sequence": 4,
+      "subject": "message-decryption",
+      "optional": false,
+      "featureClaim": "Decrypting a supported OpenPGP message",
+      "files": { "light": "light/04-message-decryption-light.png", "dark": "dark/04-message-decryption-dark.png" }
+    },
+    {
+      "sequence": 5,
+      "subject": "file-encryption",
+      "optional": false,
+      "featureClaim": "Encrypting a file for selected recipients",
+      "files": { "light": "light/05-file-encryption-light.png", "dark": "dark/05-file-encryption-dark.png" }
+    },
+    {
+      "sequence": 6,
+      "subject": "key-generation",
+      "optional": false,
+      "featureClaim": "Generating a new RSA, ECDSA, or EdDSA key",
+      "files": { "light": "light/06-key-generation-light.png", "dark": "dark/06-key-generation-dark.png" }
+    },
+    {
+      "sequence": 7,
+      "subject": "settings",
+      "optional": false,
+      "featureClaim": "Settings, including Keychain and keyserver preferences",
+      "files": { "light": "light/07-settings-light.png", "dark": "dark/07-settings-dark.png" }
+    },
+    {
+      "sequence": 8,
+      "subject": "finder-share-integration",
+      "optional": true,
+      "featureClaim": "Finder context-menu and macOS share-sheet (ShareExtension) integration",
+      "files": { "light": "light/08-finder-share-integration-light.png", "dark": "dark/08-finder-share-integration-dark.png" }
+    }
+  ]
+}

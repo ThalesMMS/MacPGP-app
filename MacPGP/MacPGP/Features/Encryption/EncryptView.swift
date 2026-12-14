@@ -1,12 +1,12 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 struct EncryptView: View {
     @Environment(KeyringService.self) private var keyringService
     @Environment(SessionStateManager.self) private var sessionState
     @Environment(NotificationService.self) private var notificationService
 
-    @State private var viewModel: EncryptViewModel? = nil
+    @State private var viewModel: EncryptViewModel?
 
     var body: some View {
         @Bindable var state = sessionState
@@ -42,7 +42,7 @@ struct EncryptView: View {
                 .disabled(!canEncrypt)
             }
         }
-        .passphrasePromptAlert(
+        .modifier(PassphrasePromptAlertModifier(
             isPresented: Binding(
                 get: { viewModel?.showingPassphrasePrompt ?? false },
                 set: { viewModel?.showingPassphrasePrompt = $0 }
@@ -55,7 +55,7 @@ struct EncryptView: View {
             submitTitle: "Encrypt",
             onCancel: { viewModel?.cancelPassphrasePrompt() },
             onSubmit: { viewModel?.didSubmitPassphrase() }
-        )
+        ))
         .cryptoErrorAlert(
             title: viewModel?.alert?.title ?? "Error",
             message: viewModel?.alert?.message,
@@ -216,10 +216,10 @@ struct EncryptView: View {
 
         return !sessionState.encryptSelectedRecipients.isEmpty && (
             (sessionState.encryptInputMode == .text && !sessionState.encryptInputText.isEmpty) ||
-            (sessionState.encryptInputMode == .file && !sessionState.encryptSelectedFiles.isEmpty)
+            (sessionState.encryptInputMode == .file && !sessionState.encryptSelectedFiles.isEmpty &&
+                sessionState.encryptOutputLocation != nil)
         )
     }
-
 
     private var outputFolderPickerSheet: some View {
         VStack(spacing: 16) {

@@ -270,7 +270,7 @@ final class ImportExportUITests: XCTestCase {
         // Navigate to keyring
         navigateToKeyring(app)
 
-        for i in 1...2 {
+        for i in 1 ... 2 {
             generateFixtureKey(
                 app,
                 name: "Search Test User \(i)",
@@ -309,7 +309,7 @@ final class ImportExportUITests: XCTestCase {
 
             // Verify filter options exist
             // Common filter types might include: All Keys, Public Keys, Secret Keys
-            XCTAssertTrue(app.menuItems.count > 0)
+            XCTAssertTrue(app.menuItems.firstMatch.exists)
 
             // Close the menu
             app.typeKey(.escape, modifierFlags: [])

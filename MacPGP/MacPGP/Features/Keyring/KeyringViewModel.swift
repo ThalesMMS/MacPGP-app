@@ -80,8 +80,16 @@ final class KeyringViewModel {
         let result = keyringService.cleanupDeletedKeyArtifacts(for: key)
         if result.cleanupFailures.isEmpty {
             cleanupRetryKey = nil
-            alertTitle = String(localized: "keyring.cleanup_complete_title", defaultValue: "Cleanup Complete", comment: "Title after retrying deleted-key cleanup")
-            alertMessage = String(localized: "keyring.cleanup_complete_message", defaultValue: "Cleanup completed.", comment: "Message after retrying deleted-key cleanup")
+            alertTitle = String(
+                localized: "keyring.cleanup_complete_title",
+                defaultValue: "Cleanup Complete",
+                comment: "Title after retrying deleted-key cleanup"
+            )
+            alertMessage = String(
+                localized: "keyring.cleanup_complete_message",
+                defaultValue: "Cleanup completed.",
+                comment: "Message after retrying deleted-key cleanup"
+            )
             showingAlert = true
         } else {
             presentCleanupWarningIfNeeded(result, retryKey: key)
@@ -114,7 +122,11 @@ final class KeyringViewModel {
         }
 
         cleanupRetryKey = retryKey
-        alertTitle = String(localized: "keyring.cleanup_warning_title", defaultValue: "Cleanup Warning", comment: "Title for non-fatal deleted-key cleanup warning")
+        alertTitle = String(
+            localized: "keyring.cleanup_warning_title",
+            defaultValue: "Cleanup Warning",
+            comment: "Title for non-fatal deleted-key cleanup warning"
+        )
         alertMessage = warning
         showingAlert = true
     }

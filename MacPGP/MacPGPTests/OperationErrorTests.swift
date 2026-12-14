@@ -5,9 +5,9 @@
 //  Created by auto-claude on 10/02/26.
 //
 
-import Testing
 import Foundation
 @testable import MacPGP
+import Testing
 
 @Suite("OperationError Tests")
 struct OperationErrorTests {

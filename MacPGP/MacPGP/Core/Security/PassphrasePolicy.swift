@@ -48,10 +48,10 @@ nonisolated enum PassphrasePolicy {
 
         for scalar in passphrase.unicodeScalars {
             switch scalar.value {
-            case 0x61...0x7A: hasLower = true
-            case 0x41...0x5A: hasUpper = true
-            case 0x30...0x39: hasDigit = true
-            case 0x20...0x7E: hasASCIISymbol = true
+            case 0x61 ... 0x7A: hasLower = true
+            case 0x41 ... 0x5A: hasUpper = true
+            case 0x30 ... 0x39: hasDigit = true
+            case 0x20 ... 0x7E: hasASCIISymbol = true
             default: hasOther = true
             }
         }

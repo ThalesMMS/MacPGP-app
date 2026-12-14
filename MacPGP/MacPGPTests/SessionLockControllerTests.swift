@@ -6,10 +6,10 @@
 //  clear the in-memory passphrase cache, while ordinary app deactivation does not.
 //
 
-import Foundation
-import Testing
 import AppKit
+import Foundation
 @testable import MacPGP
+import Testing
 
 @MainActor
 @Suite("SessionLockController Tests")

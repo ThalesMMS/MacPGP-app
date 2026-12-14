@@ -1,6 +1,6 @@
+import CryptoKit
 import Foundation
 import SwiftUI
-import CryptoKit
 
 @MainActor
 @Observable
@@ -106,7 +106,7 @@ final class BackupViewModel: SensitiveSessionState {
 
             // KDF (Argon2id), AES-GCM, JSON serialization, and the file write all
             // run off the MainActor.
-            let finalData = try await worker.makePayload(
+            let request = BackupPayloadRequest(
                 exportedData: exportedData,
                 keyFingerprints: fingerprints,
                 useEncryption: useEncryption,
@@ -115,6 +115,7 @@ final class BackupViewModel: SensitiveSessionState {
                 passphrase: passphrase,
                 createdAt: Date()
             )
+            let finalData = try await worker.makePayload(request)
             guard isCurrent(generation) else { return }
             progress = 0.8
 
@@ -158,7 +159,7 @@ final class BackupViewModel: SensitiveSessionState {
         for key in keys {
             let keyData = try keyringService.exportKey(key, includeSecretKey: true, armored: true)
             exportedData.append(keyData)
-            exportedData.append("\n".data(using: .utf8)!)
+            exportedData.append(Data("\n".utf8))
         }
 
         return exportedData
@@ -278,7 +279,6 @@ final class BackupViewModel: SensitiveSessionState {
             return false
         }
     }
-
 
     // MARK: - Backup Restore
 

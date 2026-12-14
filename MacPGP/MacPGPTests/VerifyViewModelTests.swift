@@ -6,8 +6,8 @@
 //
 
 import Foundation
-import Testing
 @testable import MacPGP
+import Testing
 
 @MainActor
 @Suite("VerifyViewModel Tests")
@@ -63,7 +63,7 @@ struct VerifyViewModelTests {
         vm.cancel()
         fake.release()
         await waitUntil("fake completed") { fake.completedCalls == 1 }
-        for _ in 0..<5 { await Task.yield() }
+        for _ in 0 ..< 5 { await Task.yield() }
 
         #expect(session.verifyResult == nil)
         #expect(!vm.isProcessing)

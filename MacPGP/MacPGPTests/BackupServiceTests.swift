@@ -5,11 +5,11 @@
 //  Created by auto-claude on 10/02/26.
 //
 
-import Testing
-import Foundation
 import CryptoKit
-import RNPKit
+import Foundation
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @Suite("BackupService Tests")
 struct BackupServiceTests {
@@ -22,7 +22,7 @@ struct BackupServiceTests {
         let keyringService = KeyringService()
         let viewModel = BackupViewModel(keyringService: keyringService, backupReminderService: nil)
 
-        let testData = "Test backup data".data(using: .utf8)!
+        let testData = Data("Test backup data".utf8)
         let passphrase = "test123"
 
         let encryptedData = try viewModel.encryptBackup(data: testData, passphrase: passphrase)
@@ -42,7 +42,7 @@ struct BackupServiceTests {
         let keyringService = KeyringService()
         let viewModel = BackupViewModel(keyringService: keyringService, backupReminderService: nil)
 
-        let testData = "Test backup data".data(using: .utf8)!
+        let testData = Data("Test backup data".utf8)
 
         #expect(throws: BackupEnvelopeError.self) {
             try viewModel.encryptBackup(data: testData, passphrase: "")
@@ -73,11 +73,11 @@ struct BackupServiceTests {
         let metadataJSON = try encoder.encode(backupFormat)
 
         var backupData = Data()
-        backupData.append("-----BEGIN MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("-----BEGIN MACPGP BACKUP-----\n".utf8))
         backupData.append(metadataJSON)
-        backupData.append("\n-----END MACPGP BACKUP METADATA-----\n".data(using: .utf8)!)
-        backupData.append("Test key data".data(using: .utf8)!)
-        backupData.append("-----END MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("\n-----END MACPGP BACKUP METADATA-----\n".utf8))
+        backupData.append(Data("Test key data".utf8))
+        backupData.append(Data("-----END MACPGP BACKUP-----\n".utf8))
 
         try backupData.write(to: backupFile)
 
@@ -105,7 +105,7 @@ struct BackupServiceTests {
         let tempDir = FileManager.default.temporaryDirectory
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
 
-        let testData = "Test encrypted backup".data(using: .utf8)!
+        let testData = Data("Test encrypted backup".utf8)
         let encryptedData = try viewModel.encryptBackup(data: testData, passphrase: "test123")
 
         try encryptedData.write(to: backupFile)
@@ -145,11 +145,11 @@ struct BackupServiceTests {
         let metadataJSON = try encoder.encode(backupFormat)
 
         var backupData = Data()
-        backupData.append("-----BEGIN MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("-----BEGIN MACPGP BACKUP-----\n".utf8))
         backupData.append(metadataJSON)
-        backupData.append("\n-----END MACPGP BACKUP METADATA-----\n".data(using: .utf8)!)
-        backupData.append("Test key data".data(using: .utf8)!)
-        backupData.append("-----END MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("\n-----END MACPGP BACKUP METADATA-----\n".utf8))
+        backupData.append(Data("Test key data".utf8))
+        backupData.append(Data("-----END MACPGP BACKUP-----\n".utf8))
 
         let encryptedData = try viewModel.encryptBackup(data: backupData, passphrase: "test123")
         try encryptedData.write(to: backupFile)
@@ -177,7 +177,7 @@ struct BackupServiceTests {
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
-        let plainBackup = "-----BEGIN MACPGP BACKUP-----\n{}\n-----END MACPGP BACKUP METADATA-----\nTEST\n-----END MACPGP BACKUP-----\n".data(using: .utf8)!
+        let plainBackup = Data("-----BEGIN MACPGP BACKUP-----\n{}\n-----END MACPGP BACKUP METADATA-----\nTEST\n-----END MACPGP BACKUP-----\n".utf8)
         let encryptedData = try viewModel.encryptBackup(data: plainBackup, passphrase: "correct-passphrase")
         try encryptedData.write(to: backupFile)
 
@@ -204,8 +204,8 @@ struct BackupServiceTests {
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
-        let originalKeyData = "original key data".data(using: .utf8)!
-        let tamperedKeyData = "tampered key data".data(using: .utf8)!
+        let originalKeyData = Data("original key data".utf8)
+        let tamperedKeyData = Data("tampered key data".utf8)
         let backupData = try makeBackupData(keyData: tamperedKeyData, checksumSource: originalKeyData)
         try backupData.write(to: backupFile)
 
@@ -227,7 +227,7 @@ struct BackupServiceTests {
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
-        let backupData = try makeBackupData(keyData: "legacy key data".data(using: .utf8)!)
+        let backupData = try makeBackupData(keyData: Data("legacy key data".utf8))
         try backupData.write(to: backupFile)
 
         await viewModel.validateBackup(url: backupFile)
@@ -248,8 +248,8 @@ struct BackupServiceTests {
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
-        let originalKeyData = "original encrypted key data".data(using: .utf8)!
-        let tamperedKeyData = "tampered encrypted key data".data(using: .utf8)!
+        let originalKeyData = Data("original encrypted key data".utf8)
+        let tamperedKeyData = Data("tampered encrypted key data".utf8)
         let plainBackup = try makeBackupData(
             keyData: tamperedKeyData,
             checksumSource: originalKeyData,
@@ -280,7 +280,7 @@ struct BackupServiceTests {
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
         let plainBackup = try makeBackupData(
-            keyData: "legacy encrypted key data".data(using: .utf8)!,
+            keyData: Data("legacy encrypted key data".utf8),
             encryptionType: .aes256
         )
         let encryptedBackup = try viewModel.encryptBackup(data: plainBackup, passphrase: "test123")
@@ -300,7 +300,7 @@ struct BackupServiceTests {
     @Test("Decrypt and validate encrypted backup rejects truncated encrypted payloads")
     @MainActor
     func testDecryptAndValidateEncryptedBackupRejectsTruncatedEncryptedPayloads() async throws {
-        let header = "MACPGP-ENC-V1\n".data(using: .utf8)!
+        let header = Data("MACPGP-ENC-V1\n".utf8)
         let salt = Data(repeating: 0xA5, count: 16)
         let nonce = Data(repeating: 0x5A, count: 12)
         let truncatedPayloads = [
@@ -342,8 +342,8 @@ struct BackupServiceTests {
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
-        let originalKeyData = "original restore key data".data(using: .utf8)!
-        let tamperedKeyData = "tampered restore key data".data(using: .utf8)!
+        let originalKeyData = Data("original restore key data".utf8)
+        let tamperedKeyData = Data("tampered restore key data".utf8)
         let backupFormat = BackupFormat(
             keyFingerprints: ["ABC123DEF456"],
             encryptionType: .none,
@@ -373,7 +373,7 @@ struct BackupServiceTests {
         let tempDir = FileManager.default.temporaryDirectory
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
 
-        let invalidData = "This is not a valid backup file".data(using: .utf8)!
+        let invalidData = Data("This is not a valid backup file".utf8)
         try invalidData.write(to: backupFile)
 
         viewModel.successMessage = "Previous validation succeeded"
@@ -416,7 +416,7 @@ struct BackupServiceTests {
         // Create a test key
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let testKey = try! keyGen.generate(for: "test-backup@example.com", passphrase: "test")
+        let testKey = try keyGen.generate(for: "test-backup@example.com", passphrase: "test")
         try keyringService.addKey(testKey)
 
         guard let addedKey = keyringService.keys.first(where: { $0.email == "test-backup@example.com" }) else {
@@ -468,7 +468,7 @@ struct BackupServiceTests {
         // Create a test key
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let testKey = try! keyGen.generate(for: "test-encrypted@example.com", passphrase: "test")
+        let testKey = try keyGen.generate(for: "test-encrypted@example.com", passphrase: "test")
         try keyringService.addKey(testKey)
 
         guard let addedKey = keyringService.keys.first(where: { $0.email == "test-encrypted@example.com" }) else {
@@ -536,11 +536,11 @@ struct BackupServiceTests {
         encoder.dateEncodingStrategy = .iso8601
         let metadataJSON = try encoder.encode(backupFormat)
         var backupData = Data()
-        backupData.append("-----BEGIN MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("-----BEGIN MACPGP BACKUP-----\n".utf8))
         backupData.append(metadataJSON)
-        backupData.append("\n-----END MACPGP BACKUP METADATA-----\n".data(using: .utf8)!)
-        backupData.append("key data".data(using: .utf8)!)
-        backupData.append("-----END MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("\n-----END MACPGP BACKUP METADATA-----\n".utf8))
+        backupData.append(Data("key data".utf8))
+        backupData.append(Data("-----END MACPGP BACKUP-----\n".utf8))
         try backupData.write(to: backupFile)
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
@@ -558,7 +558,7 @@ struct BackupServiceTests {
 
         let tempDir = FileManager.default.temporaryDirectory
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
-        try "not a backup".data(using: .utf8)!.write(to: backupFile)
+        try Data("not a backup".utf8).write(to: backupFile)
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
         await viewModel.validateBackup(url: backupFile)
@@ -585,11 +585,11 @@ struct BackupServiceTests {
         encoder.dateEncodingStrategy = .iso8601
         let metadataJSON = try encoder.encode(backupFormat)
         var backupData = Data()
-        backupData.append("-----BEGIN MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("-----BEGIN MACPGP BACKUP-----\n".utf8))
         backupData.append(metadataJSON)
-        backupData.append("\n-----END MACPGP BACKUP METADATA-----\n".data(using: .utf8)!)
-        backupData.append("key data".data(using: .utf8)!)
-        backupData.append("-----END MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("\n-----END MACPGP BACKUP METADATA-----\n".utf8))
+        backupData.append(Data("key data".utf8))
+        backupData.append(Data("-----END MACPGP BACKUP-----\n".utf8))
         try backupData.write(to: backupFile)
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
@@ -637,7 +637,7 @@ struct BackupServiceTests {
 
         let tempDir = FileManager.default.temporaryDirectory
         let backupFile = tempDir.appendingPathComponent(UUID().uuidString + ".macpgp")
-        try "invalid backup payload".data(using: .utf8)!.write(to: backupFile)
+        try Data("invalid backup payload".utf8).write(to: backupFile)
         defer { try? FileManager.default.removeItem(at: backupFile) }
 
         viewModel.restoreFileURL = backupFile
@@ -674,11 +674,11 @@ struct BackupServiceTests {
         let metadataJSON = try encoder.encode(backupFormat)
 
         var backupData = Data()
-        backupData.append("-----BEGIN MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("-----BEGIN MACPGP BACKUP-----\n".utf8))
         backupData.append(metadataJSON)
-        backupData.append("\n-----END MACPGP BACKUP METADATA-----\n".data(using: .utf8)!)
+        backupData.append(Data("\n-----END MACPGP BACKUP METADATA-----\n".utf8))
         backupData.append(keyData)
-        backupData.append("-----END MACPGP BACKUP-----\n".data(using: .utf8)!)
+        backupData.append(Data("-----END MACPGP BACKUP-----\n".utf8))
 
         return backupData
     }

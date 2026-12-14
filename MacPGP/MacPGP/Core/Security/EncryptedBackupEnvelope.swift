@@ -1,6 +1,6 @@
-import Foundation
-import CryptoKit
 import CommonCrypto
+import CryptoKit
+import Foundation
 import RNPKit
 
 /// Errors produced while sealing or opening an encrypted backup envelope.
@@ -28,15 +28,27 @@ nonisolated enum BackupEnvelopeError: LocalizedError, Equatable {
         case .truncated:
             return NSLocalizedString("error.backup_envelope.truncated", comment: "Encrypted backup file is incomplete or truncated")
         case .unsupportedVersion(let version):
-            return String(format: NSLocalizedString("error.backup_envelope.unsupported_version", comment: "Encrypted backup uses an unsupported envelope version"), version)
+            return String(format: NSLocalizedString(
+                "error.backup_envelope.unsupported_version",
+                comment: "Encrypted backup uses an unsupported envelope version"
+            ), version)
         case .unsupportedKDF(let kdf):
-            return String(format: NSLocalizedString("error.backup_envelope.unsupported_kdf", comment: "Encrypted backup uses an unsupported key-derivation function"), kdf)
+            return String(format: NSLocalizedString(
+                "error.backup_envelope.unsupported_kdf",
+                comment: "Encrypted backup uses an unsupported key-derivation function"
+            ), kdf)
         case .unsupportedCipher(let cipher):
             return String(format: NSLocalizedString("error.backup_envelope.unsupported_cipher", comment: "Encrypted backup uses an unsupported cipher"), cipher)
         case .kdfParametersOutOfBounds:
-            return NSLocalizedString("error.backup_envelope.kdf_parameters_out_of_bounds", comment: "Encrypted backup declares key-derivation parameters outside the allowed range")
+            return NSLocalizedString(
+                "error.backup_envelope.kdf_parameters_out_of_bounds",
+                comment: "Encrypted backup declares key-derivation parameters outside the allowed range"
+            )
         case .authenticationFailed:
-            return NSLocalizedString("error.backup_envelope.authentication_failed", comment: "Encrypted backup could not be authenticated: wrong passphrase or the file was modified")
+            return NSLocalizedString(
+                "error.backup_envelope.authentication_failed",
+                comment: "Encrypted backup could not be authenticated: wrong passphrase or the file was modified"
+            )
         }
     }
 }
@@ -47,8 +59,8 @@ nonisolated enum BackupEnvelopeError: LocalizedError, Equatable {
 nonisolated struct BackupKDFParameters: Codable, Equatable {
     let iterations: Int
     let keyLength: Int
-    var memoryKiB: Int? = nil
-    var parallelism: Int? = nil
+    var memoryKiB: Int?
+    var parallelism: Int?
 }
 
 /// The self-describing, authenticated header of a V2 encrypted backup envelope.
@@ -100,9 +112,9 @@ nonisolated enum EncryptedBackupEnvelope {
 
     /// Bounds on attacker-controlled Argon2id parameters, enforced before any
     /// derivation or allocation.
-    static let argon2MemoryKiBRange = (8 * 1024)...(1024 * 1024)
-    static let argon2IterationsRange = 1...10
-    static let argon2ParallelismRange = 1...16
+    static let argon2MemoryKiBRange = (8 * 1024) ... (1024 * 1024)
+    static let argon2IterationsRange = 1 ... 10
+    static let argon2ParallelismRange = 1 ... 16
 
     /// Calibrated PBKDF2-HMAC-SHA256 work factor for new (V2) backups. 600k matches
     /// the OWASP 2023 recommendation for PBKDF2-HMAC-SHA256 and is comfortably fast
@@ -141,15 +153,12 @@ nonisolated enum EncryptedBackupEnvelope {
 
     /// Seals `plaintext` into a current V3 envelope with a random salt and nonce.
     static func seal(_ plaintext: Data, passphrase: String, createdAt: Date? = nil) throws -> Data {
-        let salt = Data((0..<v2SaltLength).map { _ in UInt8.random(in: 0...255) })
+        let salt = Data((0 ..< v2SaltLength).map { _ in UInt8.random(in: 0 ... 255) })
         return try sealV3(
             plaintext,
             passphrase: passphrase,
             salt: salt,
             nonce: AES.GCM.Nonce(),
-            memoryKiB: argon2DefaultMemoryKiB,
-            iterations: argon2DefaultIterations,
-            parallelism: argon2DefaultParallelism,
             createdAt: createdAt
         )
     }
@@ -161,9 +170,9 @@ nonisolated enum EncryptedBackupEnvelope {
         passphrase: String,
         salt: Data,
         nonce: AES.GCM.Nonce,
-        memoryKiB: Int,
-        iterations: Int,
-        parallelism: Int,
+        memoryKiB: Int = argon2DefaultMemoryKiB,
+        iterations: Int = argon2DefaultIterations,
+        parallelism: Int = argon2DefaultParallelism,
         createdAt: Date?
     ) throws -> Data {
         guard !passphrase.isEmpty else { throw BackupEnvelopeError.passphraseRequired }
@@ -198,7 +207,7 @@ nonisolated enum EncryptedBackupEnvelope {
         salt: Data,
         nonce: AES.GCM.Nonce,
         iterations: Int,
-        createdAt: Date?
+        createdAt: Date? = nil
     ) throws -> Data {
         guard !passphrase.isEmpty else { throw BackupEnvelopeError.passphraseRequired }
         try validateKDFParameters(iterations: iterations, keyLength: keyLength, saltLength: salt.count)
@@ -312,13 +321,19 @@ nonisolated enum EncryptedBackupEnvelope {
         return try openSealedBox(envelope.combined, using: key, authenticating: envelope.headerData)
     }
 
+    private struct ParsedEnvelope {
+        let header: BackupEnvelopeHeader
+        let headerData: Data
+        let combined: Data
+    }
+
     /// Reads a V2/V3 envelope and checks its header against `version`'s KDF,
     /// cipher and parameter bounds, before any expensive derivation.
     private static func readValidatedEnvelope(
         _ data: Data,
         magic: Data,
         version: Int
-    ) throws -> (header: BackupEnvelopeHeader, headerData: Data, combined: Data) {
+    ) throws -> ParsedEnvelope {
         let envelope = try readHeaderedEnvelope(data, magic: magic)
         let header = envelope.header
         let expectedKDF = version == 3 ? kdfArgon2id : kdfPBKDF2HMACSHA256
@@ -343,7 +358,7 @@ nonisolated enum EncryptedBackupEnvelope {
     private static func readHeaderedEnvelope(
         _ data: Data,
         magic: Data
-    ) throws -> (header: BackupEnvelopeHeader, headerData: Data, combined: Data) {
+    ) throws -> ParsedEnvelope {
         let bytes = Data(data) // normalize indices to 0-based
         let magicEnd = magic.count
         guard bytes.count >= magicEnd + 4 else { throw BackupEnvelopeError.truncated }
@@ -358,9 +373,9 @@ nonisolated enum EncryptedBackupEnvelope {
         let headerEnd = headerStart + headerLength
         guard bytes.count >= headerEnd + gcmNonceLength + gcmTagLength else { throw BackupEnvelopeError.truncated }
 
-        let headerData = bytes.subdata(in: headerStart..<headerEnd)
-        let combined = bytes.subdata(in: headerEnd..<bytes.count)
-        return (try decodeHeader(headerData), headerData, combined)
+        let headerData = bytes.subdata(in: headerStart ..< headerEnd)
+        let combined = bytes.subdata(in: headerEnd ..< bytes.count)
+        return try ParsedEnvelope(header: decodeHeader(headerData), headerData: headerData, combined: combined)
     }
 
     private static func openSealedBox(_ combined: Data, using key: SymmetricKey, authenticating headerData: Data) throws -> Data {
@@ -383,8 +398,8 @@ nonisolated enum EncryptedBackupEnvelope {
         let minimumTotal = headerLength + v1SaltLength + gcmNonceLength + gcmTagLength
         guard bytes.count >= minimumTotal else { throw BackupEnvelopeError.truncated }
 
-        let salt = bytes.subdata(in: headerLength..<(headerLength + v1SaltLength))
-        let combined = bytes.subdata(in: (headerLength + v1SaltLength)..<bytes.count)
+        let salt = bytes.subdata(in: headerLength ..< (headerLength + v1SaltLength))
+        let combined = bytes.subdata(in: (headerLength + v1SaltLength) ..< bytes.count)
 
         let key = try deriveKey(passphrase: passphrase, salt: salt, iterations: v1Iterations, keyLength: keyLength)
 
@@ -445,12 +460,12 @@ nonisolated enum EncryptedBackupEnvelope {
     }
 
     private static func bigEndianLength(_ value: Int) -> Data {
-        let v = UInt32(value)
+        let length = UInt32(value)
         return Data([
-            UInt8((v >> 24) & 0xFF),
-            UInt8((v >> 16) & 0xFF),
-            UInt8((v >> 8) & 0xFF),
-            UInt8(v & 0xFF)
+            UInt8((length >> 24) & 0xFF),
+            UInt8((length >> 16) & 0xFF),
+            UInt8((length >> 8) & 0xFF),
+            UInt8(length & 0xFF)
         ])
     }
 

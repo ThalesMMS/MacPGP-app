@@ -55,7 +55,7 @@ struct SignView: View {
                 .disabled(!(viewModel?.canSign ?? false) || isProcessing)
             }
         }
-        .passphrasePromptAlert(
+        .modifier(PassphrasePromptAlertModifier(
             isPresented: Binding(
                 get: { viewModel?.showingPassphrasePrompt ?? false },
                 set: { viewModel?.showingPassphrasePrompt = $0 }
@@ -68,7 +68,7 @@ struct SignView: View {
             submitTitle: String(localized: "sign.button", comment: "Sign button"),
             onCancel: { viewModel?.cancelPassphrasePrompt() },
             onSubmit: { viewModel?.sign() }
-        )
+        ))
         .cryptoErrorAlert(
             message: viewModel?.errorMessage,
             isPresented: Binding(
@@ -275,7 +275,6 @@ struct SignView: View {
     private func revealOutputFiles() {
         NSWorkspace.shared.activateFileViewerSelecting(sessionState.signOutputFiles)
     }
-
 }
 
 #Preview {

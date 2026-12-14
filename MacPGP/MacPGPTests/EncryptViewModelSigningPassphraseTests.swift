@@ -1,7 +1,7 @@
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @MainActor
 @Suite("EncryptViewModel Signing Passphrase Tests")
@@ -14,8 +14,8 @@ struct EncryptViewModelSigningPassphraseTests {
         defer { try? FileManager.default.removeItem(at: rootDirectory) }
 
         let keyring = KeyringService(persistence: KeyringPersistence(directoryOverride: keyringDirectory))
-        let recipient = makeSecretKey(email: "recipient-\(UUID().uuidString)@example.com", passphrase: "RecipientPassphrase123!")
-        let signer = makeSecretKey(email: "signer-\(UUID().uuidString)@example.com", passphrase: "SignerPassphrase123!")
+        let recipient = try makeSecretKey(email: "recipient-\(UUID().uuidString)@example.com", passphrase: "RecipientPassphrase123!")
+        let signer = try makeSecretKey(email: "signer-\(UUID().uuidString)@example.com", passphrase: "SignerPassphrase123!")
         try keyring.addKey(recipient.rawKey)
         try keyring.addKey(signer.rawKey)
 
@@ -45,14 +45,14 @@ struct EncryptViewModelSigningPassphraseTests {
         #expect(viewModel.passphrase.isEmpty)
     }
 
-    private func makeSecretKey(email: String, passphrase: String) -> PGPKeyModel {
+    private func makeSecretKey(email: String, passphrase: String) throws -> PGPKeyModel {
         let generator = KeyGenerator()
         generator.keyBitsLength = 2048
-        return PGPKeyModel(from: try! generator.generate(for: email, passphrase: passphrase))
+        return PGPKeyModel(from: try generator.generate(for: email, passphrase: passphrase))
     }
 
     private func waitForEncryptionToFinish(_ viewModel: EncryptViewModel) async {
-        for _ in 0..<200 {
+        for _ in 0 ..< 200 {
             if !viewModel.isProcessing {
                 return
             }
@@ -63,7 +63,7 @@ struct EncryptViewModelSigningPassphraseTests {
     }
 
     private func waitForPassphrasePrompt(_ viewModel: EncryptViewModel) async {
-        for _ in 0..<200 {
+        for _ in 0 ..< 200 {
             if viewModel.showingPassphrasePrompt {
                 return
             }

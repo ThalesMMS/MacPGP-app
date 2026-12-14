@@ -90,7 +90,6 @@ struct VerifyView: View {
         .disabled(isProcessing)
     }
 
-
     private var textInputSection: some View {
         @Bindable var state = sessionState
 

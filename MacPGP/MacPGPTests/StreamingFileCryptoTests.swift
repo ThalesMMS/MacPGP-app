@@ -8,10 +8,10 @@
 //  scripts/check-streaming-file-paths.sh guard protects.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("Streaming File Crypto Tests (#142)")
@@ -19,23 +19,39 @@ struct StreamingFileCryptoTests {
 
     // MARK: - Helpers
 
-    private func createTestKeyPair(email: String, passphrase: String) -> PGPKeyModel {
+    private func createTestKeyPair(email: String, passphrase: String) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: email, passphrase: passphrase)
+        let key = try keyGen.generate(for: email, passphrase: passphrase)
         return PGPKeyModel(from: key)
     }
 
-    private func makeEnvironment() -> (KeyringService, EncryptionService, SigningService, VerificationService, PGPKeyModel, PGPKeyModel) {
+    private struct Environment {
+        let keyring: KeyringService
+        let encryption: EncryptionService
+        let signing: SigningService
+        let verification: VerificationService
+        let alice: PGPKeyModel
+        let bob: PGPKeyModel
+    }
+
+    private func makeEnvironment() throws -> Environment {
         let keyring = KeyringService()
         let encryption = EncryptionService(keyringService: keyring)
         let signing = SigningService(keyringService: keyring)
         let verification = VerificationService(keyringService: keyring)
-        let alice = createTestKeyPair(email: "alice@stream.local", passphrase: "alice-secret-pass")
-        let bob = createTestKeyPair(email: "bob@stream.local", passphrase: "bob-secret-pass")
+        let alice = try createTestKeyPair(email: "alice@stream.local", passphrase: "alice-secret-pass")
+        let bob = try createTestKeyPair(email: "bob@stream.local", passphrase: "bob-secret-pass")
         try? keyring.addKey(alice.rawKey)
         try? keyring.addKey(bob.rawKey)
-        return (keyring, encryption, signing, verification, alice, bob)
+        return Environment(
+            keyring: keyring,
+            encryption: encryption,
+            signing: signing,
+            verification: verification,
+            alice: alice,
+            bob: bob
+        )
     }
 
     private func cleanup(_ keyring: KeyringService, _ keys: [PGPKeyModel], _ files: [URL]) {
@@ -82,61 +98,61 @@ struct StreamingFileCryptoTests {
 
     @Test("Auto-detect file decryption attributes the correct key among several")
     func testTryDecryptFileAttributesCorrectKey() throws {
-        let (keyring, encryption, _, _, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
         let plaintext = "Auto-detect streaming decryption attributes the recipient."
         let plainFile = try writeTempFile(Data(plaintext.utf8), ext: "txt")
 
         // Encrypt to Bob only; keyring holds both Alice and Bob secret keys.
-        let encryptedFile = try encryption.encrypt(file: plainFile, for: [bob], armored: false)
+        let encryptedFile = try env.encryption.encrypt(file: plainFile, for: [env.bob], armored: false)
         try? FileManager.default.removeItem(at: plainFile)
 
-        let (outputURL, foundKey) = try encryption.tryDecrypt(
+        let (outputURL, foundKey) = try env.encryption.tryDecrypt(
             file: encryptedFile,
             passphrase: "bob-secret-pass"
         )
-        defer { cleanup(keyring, [alice, bob], [encryptedFile, outputURL]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [encryptedFile, outputURL]) }
 
-        #expect(foundKey.fingerprint == bob.fingerprint)
+        #expect(foundKey.fingerprint == env.bob.fingerprint)
         let decrypted = try Data(contentsOf: outputURL)
         #expect(String(data: decrypted, encoding: .utf8) == plaintext)
     }
 
     @Test("Auto-detect async file decryption attributes the correct key")
     func testTryDecryptAsyncFileAttributesCorrectKey() async throws {
-        let (keyring, encryption, _, _, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
         let plaintext = "Async streaming auto-detect decryption."
         let plainFile = try writeTempFile(Data(plaintext.utf8), ext: "txt")
 
-        let encryptedFile = try encryption.encrypt(file: plainFile, for: [bob], armored: true)
+        let encryptedFile = try env.encryption.encrypt(file: plainFile, for: [env.bob], armored: true)
         try? FileManager.default.removeItem(at: plainFile)
 
-        let (outputURL, foundKey) = try await encryption.tryDecryptAsync(
+        let (outputURL, foundKey) = try await env.encryption.tryDecryptAsync(
             file: encryptedFile,
             passphrase: "bob-secret-pass"
         )
-        defer { cleanup(keyring, [alice, bob], [encryptedFile, outputURL]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [encryptedFile, outputURL]) }
 
-        #expect(foundKey.fingerprint == bob.fingerprint)
+        #expect(foundKey.fingerprint == env.bob.fingerprint)
         let decrypted = try Data(contentsOf: outputURL)
         #expect(String(data: decrypted, encoding: .utf8) == plaintext)
     }
 
     @Test("Auto-detect file decryption with the wrong passphrase throws")
     func testTryDecryptFileWrongPassphraseThrows() throws {
-        let (keyring, encryption, _, _, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
         let plainFile = try writeTempFile(Data("secret".utf8), ext: "txt")
-        let encryptedFile = try encryption.encrypt(file: plainFile, for: [bob], armored: false)
+        let encryptedFile = try env.encryption.encrypt(file: plainFile, for: [env.bob], armored: false)
         try? FileManager.default.removeItem(at: plainFile)
-        defer { cleanup(keyring, [alice, bob], [encryptedFile]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [encryptedFile]) }
 
         #expect(throws: OperationError.self) {
-            _ = try encryption.tryDecrypt(file: encryptedFile, passphrase: "wrong-pass")
+            _ = try env.encryption.tryDecrypt(file: encryptedFile, passphrase: "wrong-pass")
         }
     }
 
     @Test("Auto-detect streaming preserves a multi-megabyte binary file")
     func testTryDecryptStreamsLargeBinaryFile() async throws {
-        let (keyring, encryption, _, _, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
 
         // 4 MiB of random data exercises the streaming path (no fixture stored).
         var payload = Data(count: 4 * 1024 * 1024)
@@ -144,16 +160,16 @@ struct StreamingFileCryptoTests {
             if let base = buffer.baseAddress { arc4random_buf(base, buffer.count) }
         }
         let plainFile = try writeTempFile(payload, ext: "bin")
-        let encryptedFile = try encryption.encrypt(file: plainFile, for: [bob], armored: false)
+        let encryptedFile = try env.encryption.encrypt(file: plainFile, for: [env.bob], armored: false)
         try? FileManager.default.removeItem(at: plainFile)
 
-        let (outputURL, foundKey) = try await encryption.tryDecryptAsync(
+        let (outputURL, foundKey) = try await env.encryption.tryDecryptAsync(
             file: encryptedFile,
             passphrase: "bob-secret-pass"
         )
-        defer { cleanup(keyring, [alice, bob], [encryptedFile, outputURL]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [encryptedFile, outputURL]) }
 
-        #expect(foundKey.fingerprint == bob.fingerprint)
+        #expect(foundKey.fingerprint == env.bob.fingerprint)
         #expect(try Data(contentsOf: outputURL) == payload)
     }
 
@@ -161,7 +177,7 @@ struct StreamingFileCryptoTests {
 
     @Test("RNP file encryption cancellation predicate interrupts streaming")
     func testRNPEncryptFileCancellationInterruptsStreaming() throws {
-        let (keyring, _, _, _, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
 
         var payload = Data(count: 8 * 1024 * 1024)
         payload.withUnsafeMutableBytes { buffer in
@@ -172,7 +188,7 @@ struct StreamingFileCryptoTests {
         let outputFile = FileManager.default.temporaryDirectory
             .appendingPathComponent("cancelled-stream-\(UUID().uuidString).gpg")
         let probe = CancellationProbe(cancelAfterChecks: 3)
-        defer { cleanup(keyring, [alice, bob], [plainFile, outputFile]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [plainFile, outputFile]) }
 
         #expect(throws: CancellationError.self) {
             try RNP.encryptFile(
@@ -180,7 +196,7 @@ struct StreamingFileCryptoTests {
                 outputPath: outputFile.path,
                 armored: false,
                 addSignature: false,
-                using: [bob.rawKey],
+                using: [env.bob.rawKey],
                 isCancelled: probe.isCancelled
             )
         }
@@ -190,15 +206,15 @@ struct StreamingFileCryptoTests {
 
     @Test("Try-decrypt file attribution does not guess a key without a fingerprint match")
     func testTryDecryptFileAttributionDoesNotGuessMissingFingerprint() throws {
-        let (keyring, _, _, _, alice, bob) = makeEnvironment()
-        defer { cleanup(keyring, [alice, bob], []) }
+        let env = try makeEnvironment()
+        defer { cleanup(env.keyring, [env.alice, env.bob], []) }
         let candidates = KeyringDecryptionCandidates([
-            (model: alice, key: alice.rawKey),
-            (model: bob, key: bob.rawKey)
+            (model: env.alice, key: env.alice.rawKey),
+            (model: env.bob, key: env.bob.rawKey)
         ])
 
-        let attributed = try candidates.model(forUsedFingerprint: bob.fingerprint.lowercased())
-        #expect(attributed.fingerprint == bob.fingerprint)
+        let attributed = try candidates.model(forUsedFingerprint: env.bob.fingerprint.lowercased())
+        #expect(attributed.fingerprint == env.bob.fingerprint)
         #expect(throws: OperationError.self) {
             _ = try candidates.model(forUsedFingerprint: nil)
         }
@@ -211,41 +227,41 @@ struct StreamingFileCryptoTests {
 
     @Test("Path-based async detached verification is valid for an untampered file")
     func testVerifyAsyncDetachedValid() async throws {
-        let (keyring, _, signing, verification, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
         let content = "Detached path-based verification content."
         let originalFile = try writeTempFile(Data(content.utf8), ext: "txt")
 
-        let signatureFile = try signing.sign(
+        let signatureFile = try env.signing.sign(
             file: originalFile,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: true,
             armored: true
         )
-        defer { cleanup(keyring, [alice, bob], [originalFile, signatureFile]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [originalFile, signatureFile]) }
 
-        let result = try await verification.verifyAsync(file: originalFile, signatureFile: signatureFile)
+        let result = try await env.verification.verifyAsync(file: originalFile, signatureFile: signatureFile)
         #expect(result.isValid)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Path-based async detached verification fails when the file is tampered")
     func testVerifyAsyncDetachedTamperedFails() async throws {
-        let (keyring, _, signing, verification, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
         let originalFile = try writeTempFile(Data("original content".utf8), ext: "txt")
 
-        let signatureFile = try signing.sign(
+        let signatureFile = try env.signing.sign(
             file: originalFile,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: true,
             armored: true
         )
         // Tamper with the signed content after signing.
         try Data("tampered content!".utf8).write(to: originalFile)
-        defer { cleanup(keyring, [alice, bob], [originalFile, signatureFile]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [originalFile, signatureFile]) }
 
-        let result = try await verification.verifyAsync(file: originalFile, signatureFile: signatureFile)
+        let result = try await env.verification.verifyAsync(file: originalFile, signatureFile: signatureFile)
         #expect(result.isValid == false)
     }
 
@@ -253,7 +269,7 @@ struct StreamingFileCryptoTests {
 
     @Test("Quick Look metadata for a large file reports recipients and the real size from a bounded read")
     func testMetadataBoundedForLargeFile() throws {
-        let (keyring, encryption, _, _, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
 
         // 4 MiB > the 512 KiB header limit, so extraction must take the bounded
         // path and still report the true file size and recipients.
@@ -262,9 +278,9 @@ struct StreamingFileCryptoTests {
             if let base = buffer.baseAddress { arc4random_buf(base, buffer.count) }
         }
         let plainFile = try writeTempFile(payload, ext: "bin")
-        let encryptedFile = try encryption.encrypt(file: plainFile, for: [bob], armored: false)
+        let encryptedFile = try env.encryption.encrypt(file: plainFile, for: [env.bob], armored: false)
         try? FileManager.default.removeItem(at: plainFile)
-        defer { cleanup(keyring, [alice, bob], [encryptedFile]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [encryptedFile]) }
 
         let onDiskSize = fileSize(of: encryptedFile)
         #expect(onDiskSize > Int64(PGPMetadataExtractor.defaultMetadataHeaderByteLimit))
@@ -278,11 +294,11 @@ struct StreamingFileCryptoTests {
 
     @Test("Quick Look metadata only falls back to a whole-file read under the cap (#180)")
     func testMetadataFallbackIsBounded() throws {
-        let (keyring, encryption, _, _, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
         let plainFile = try writeTempFile(Data(repeating: 0x41, count: 64 * 1024), ext: "bin")
-        let encryptedFile = try encryption.encrypt(file: plainFile, for: [bob], armored: false)
+        let encryptedFile = try env.encryption.encrypt(file: plainFile, for: [env.bob], armored: false)
         try? FileManager.default.removeItem(at: plainFile)
-        defer { cleanup(keyring, [alice, bob], [encryptedFile]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [encryptedFile]) }
         let size = fileSize(of: encryptedFile)
 
         // A 16-byte header cannot be parsed, so only the whole-file fallback can
@@ -297,11 +313,11 @@ struct StreamingFileCryptoTests {
 
     @Test("Quick Look metadata for a small file still extracts recipients")
     func testMetadataSmallFile() throws {
-        let (keyring, encryption, _, _, alice, bob) = makeEnvironment()
+        let env = try makeEnvironment()
         let plainFile = try writeTempFile(Data("small payload".utf8), ext: "txt")
-        let encryptedFile = try encryption.encrypt(file: plainFile, for: [bob], armored: false)
+        let encryptedFile = try env.encryption.encrypt(file: plainFile, for: [env.bob], armored: false)
         try? FileManager.default.removeItem(at: plainFile)
-        defer { cleanup(keyring, [alice, bob], [encryptedFile]) }
+        defer { cleanup(env.keyring, [env.alice, env.bob], [encryptedFile]) }
 
         let metadata = try PGPMetadataExtractor().extractMetadata(from: encryptedFile)
         #expect(!metadata.recipientKeyIDs.isEmpty)

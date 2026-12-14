@@ -5,10 +5,10 @@
 //  Created by auto-claude on 10/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 nonisolated private func waitForSemaphore(
     _ semaphore: DispatchSemaphore,
@@ -65,27 +65,27 @@ class MockURLProtocol: URLProtocol {
 @MainActor
 @Suite("KeyServerService Tests", .serialized)
 struct KeyServerServiceTests {
-    private static let cachedUploadArmoredKeys: (publicKey: String, secretKey: String) = {
+    private static let cachedUploadArmoredKeys: Result<(publicKey: String, secretKey: String), Error> = Result {
         let keyGenerator = KeyGenerator()
         keyGenerator.keyBitsLength = 2048
 
-        let key = try! keyGenerator.generate(for: "upload@example.com", passphrase: "testpass")
-        let publicKeyData = try! PublicKeyExport.export(key)
-        let secretKeyData = try! key.export()
+        let key = try keyGenerator.generate(for: "upload@example.com", passphrase: "testpass")
+        let publicKeyData = try PublicKeyExport.export(key)
+        let secretKeyData = try key.export()
 
         return (
-            publicKey: try! Armor.armored(publicKeyData, as: .publicKey),
-            secretKey: try! Armor.armored(secretKeyData, as: .secretKey)
+            publicKey: try Armor.armored(publicKeyData, as: .publicKey),
+            secretKey: try Armor.armored(secretKeyData, as: .secretKey)
         )
-    }()
-    private static let cachedAlternateArmoredPublicKey: String = {
+    }
+    private static let cachedAlternateArmoredPublicKey: Result<String, Error> = Result {
         let keyGenerator = KeyGenerator()
         keyGenerator.keyBitsLength = 2048
 
-        let key = try! keyGenerator.generate(for: "upload-alt@example.com", passphrase: "testpass")
-        let publicKeyData = try! PublicKeyExport.export(key)
-        return try! Armor.armored(publicKeyData, as: .publicKey)
-    }()
+        let key = try keyGenerator.generate(for: "upload-alt@example.com", passphrase: "testpass")
+        let publicKeyData = try PublicKeyExport.export(key)
+        return try Armor.armored(publicKeyData, as: .publicKey)
+    }
 
     // MARK: - Test Configuration
 
@@ -113,12 +113,12 @@ struct KeyServerServiceTests {
         )
     }
 
-    func createArmoredPublicKey() -> String {
-        Self.cachedUploadArmoredKeys.publicKey
+    func createArmoredPublicKey() throws -> String {
+        try Self.cachedUploadArmoredKeys.get().publicKey
     }
 
-    func createArmoredSecretKey() -> String {
-        Self.cachedUploadArmoredKeys.secretKey
+    func createArmoredSecretKey() throws -> String {
+        try Self.cachedUploadArmoredKeys.get().secretKey
     }
 
     nonisolated static func requestBodyString(from request: URLRequest) -> String {
@@ -392,7 +392,7 @@ struct KeyServerServiceTests {
         let service = createMockService()
         let server = createTestServer()
 
-        let armoredKey = createArmoredPublicKey()
+        let armoredKey = try createArmoredPublicKey()
 
         MockURLProtocol.requestHandler = { request in
             let body = Self.requestBodyString(from: request)
@@ -419,7 +419,7 @@ struct KeyServerServiceTests {
         let service = createMockService()
         let server = createTestServer()
 
-        let armoredKey = createArmoredPublicKey()
+        let armoredKey = try createArmoredPublicKey()
 
         MockURLProtocol.requestHandler = { request in
             let response = HTTPURLResponse(
@@ -437,7 +437,9 @@ struct KeyServerServiceTests {
 
         #expect(!service.isUploading)
     }
+}
 
+extension KeyServerServiceTests {
     // MARK: - URL Building Tests
 
     @Test("Search URL is built correctly")
@@ -462,7 +464,7 @@ struct KeyServerServiceTests {
                 httpVersion: nil,
                 headerFields: nil
             )!
-            return (response, "info:1:0\n".data(using: .utf8)!)
+            return (response, Data("info:1:0\n".utf8))
         }
 
         _ = try await service.search(query: "test", on: server)
@@ -492,7 +494,7 @@ struct KeyServerServiceTests {
                 httpVersion: nil,
                 headerFields: nil
             )!
-            return (response, "test".data(using: .utf8)!)
+            return (response, Data("test".utf8))
         }
 
         _ = try await service.fetchKey(fingerprint: testFingerprint, from: server)
@@ -503,7 +505,7 @@ struct KeyServerServiceTests {
         let service = createMockService()
         let server = createTestServer()
 
-        let armoredKey = createArmoredPublicKey()
+        let armoredKey = try createArmoredPublicKey()
 
         MockURLProtocol.requestHandler = { request in
             #expect(request.url?.path == "/pks/add")
@@ -527,7 +529,7 @@ struct KeyServerServiceTests {
         let service = createMockService()
         let server = createTestServer()
 
-        let armoredKey = createArmoredSecretKey()
+        let armoredKey = try createArmoredSecretKey()
 
         MockURLProtocol.requestHandler = { request in
             let body = Self.requestBodyString(from: request)
@@ -552,8 +554,8 @@ struct KeyServerServiceTests {
         let service = createMockService()
         let server = createTestServer()
 
-        let firstKey = createArmoredPublicKey()
-        let secondKey = Self.cachedAlternateArmoredPublicKey
+        let firstKey = try createArmoredPublicKey()
+        let secondKey = try Self.cachedAlternateArmoredPublicKey.get()
         let bundledKeys = "\(firstKey)\n\(secondKey)"
 
         MockURLProtocol.requestHandler = { _ in
@@ -586,7 +588,7 @@ struct KeyServerServiceTests {
         let service = createMockService()
         let server = createTestServer()
 
-        MockURLProtocol.requestHandler = { request in
+        MockURLProtocol.requestHandler = { _ in
             throw URLError(.notConnectedToInternet)
         }
 
@@ -644,7 +646,7 @@ struct KeyServerServiceTests {
                 httpVersion: nil,
                 headerFields: nil
             )!
-            return (response, "info:1:0\n".data(using: .utf8)!)
+            return (response, Data("info:1:0\n".utf8))
         }
 
         #expect(service.isSearching == false)
@@ -764,7 +766,7 @@ struct KeyServerServiceTests {
                 httpVersion: nil,
                 headerFields: nil
             )!
-            return (response, "test".data(using: .utf8)!)
+            return (response, Data("test".utf8))
         }
 
         #expect(service.isFetching == false)
@@ -785,7 +787,7 @@ struct KeyServerServiceTests {
         let service = createMockService()
         let server = createTestServer()
 
-        let armoredKey = createArmoredPublicKey()
+        let armoredKey = try createArmoredPublicKey()
         let requestStarted = DispatchSemaphore(value: 0)
         let allowResponse = DispatchSemaphore(value: 0)
 

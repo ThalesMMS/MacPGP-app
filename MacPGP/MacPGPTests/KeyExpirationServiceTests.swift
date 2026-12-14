@@ -5,10 +5,10 @@
 //  Created by auto-claude on 10/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("KeyExpirationService Tests", .serialized)
@@ -17,10 +17,10 @@ struct KeyExpirationServiceTests {
     // MARK: - Test Helpers
 
     /// Creates a mock key.
-    private func createMockKey(isSecret: Bool = false) -> PGPKeyModel {
+    private func createMockKey(isSecret: Bool = false) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "test")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "test")
 
         if isSecret {
             return PGPKeyModel(from: key)
@@ -31,10 +31,10 @@ struct KeyExpirationServiceTests {
     }
 
     /// Creates a test key with specific characteristics
-    private func createTestKeyWithExpiration(daysFromNow: Int?) -> PGPKeyModel {
+    private func createTestKeyWithExpiration(daysFromNow: Int?) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "testkey@example.com", passphrase: "testpass")
+        let key = try keyGen.generate(for: "testkey@example.com", passphrase: "testpass")
         return PGPKeyModel(from: key)
     }
 
@@ -42,10 +42,10 @@ struct KeyExpirationServiceTests {
         email: String = "test@example.com",
         passphrase: String = "testpass",
         isSecret: Bool = true
-    ) -> PGPKeyModel {
+    ) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: email, passphrase: passphrase)
+        let key = try keyGen.generate(for: email, passphrase: passphrase)
 
         if isSecret {
             return PGPKeyModel(from: key)
@@ -128,30 +128,30 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("getExpiringKeys filters keys without expiration")
-    func testGetExpiringKeysFiltersNonExpiringKeys() {
+    func testGetExpiringKeysFiltersNonExpiringKeys() throws {
         let service = KeyExpirationService.shared
 
         // Generate keys without expiration dates
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key1 = try! keyGen.generate(for: "test1@example.com", passphrase: "pass1")
-        let key2 = try! keyGen.generate(for: "test2@example.com", passphrase: "pass2")
+        let key1 = try keyGen.generate(for: "test1@example.com", passphrase: "pass1")
+        let key2 = try keyGen.generate(for: "test2@example.com", passphrase: "pass2")
 
         let keys = [PGPKeyModel(from: key1), PGPKeyModel(from: key2)]
 
         let result = service.getExpiringKeys(within: 30, from: keys)
 
         // Keys without expiration should not be included
-        #expect(result.count == 0)
+        #expect(result.isEmpty)
     }
 
     @Test("getExpiringKeys with zero days threshold")
-    func testGetExpiringKeysZeroDays() {
+    func testGetExpiringKeysZeroDays() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keys = [PGPKeyModel(from: key)]
 
         let result = service.getExpiringKeys(within: 0, from: keys)
@@ -160,29 +160,29 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("getExpiringKeys with 30 day threshold")
-    func testGetExpiringKeys30Days() {
+    func testGetExpiringKeys30Days() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keys = [PGPKeyModel(from: key)]
 
         let result = service.getExpiringKeys(within: 30, from: keys)
 
         // Generated keys typically don't have expiration by default
-        #expect(result.count >= 0)
+        #expect(result.isEmpty)
     }
 
     // MARK: - getExpiredKeys Tests
 
     @Test("getExpiredKeys returns empty for no expired keys")
-    func testGetExpiredKeysEmpty() {
+    func testGetExpiredKeysEmpty() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keys = [PGPKeyModel(from: key)]
 
         let result = service.getExpiredKeys(from: keys)
@@ -201,13 +201,13 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("getExpiredKeys filters correctly")
-    func testGetExpiredKeysFiltering() {
+    func testGetExpiredKeysFiltering() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key1 = try! keyGen.generate(for: "test1@example.com", passphrase: "pass1")
-        let key2 = try! keyGen.generate(for: "test2@example.com", passphrase: "pass2")
+        let key1 = try keyGen.generate(for: "test1@example.com", passphrase: "pass1")
+        let key2 = try keyGen.generate(for: "test2@example.com", passphrase: "pass2")
 
         let keys = [PGPKeyModel(from: key1), PGPKeyModel(from: key2)]
 
@@ -222,12 +222,12 @@ struct KeyExpirationServiceTests {
     // MARK: - needsAttention Tests
 
     @Test("needsAttention returns false for non-expiring key")
-    func testNeedsAttentionNonExpiringKey() {
+    func testNeedsAttentionNonExpiringKey() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         let result = service.needsAttention(keyModel)
@@ -237,12 +237,12 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("needsAttention checks expired status")
-    func testNeedsAttentionExpiredKey() {
+    func testNeedsAttentionExpiredKey() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         // Test logic: if key is expired, it needs attention
@@ -252,12 +252,12 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("needsAttention checks expiring soon status")
-    func testNeedsAttentionExpiringSoon() {
+    func testNeedsAttentionExpiringSoon() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         // Test logic: if key is expiring soon, it needs attention
@@ -269,29 +269,29 @@ struct KeyExpirationServiceTests {
     // MARK: - validateExpirationDate Tests
 
     @Test("Validation fails for past date")
-    func testValidateExpirationDatePast() {
+    func testValidateExpirationDatePast() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         let pastDate = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
 
         let issues = service.validateExpirationDate(pastDate, forKey: keyModel)
 
-        #expect(issues.count > 0)
+        #expect(!issues.isEmpty)
         #expect(issues.contains { $0.message.contains("future") && $0.severity == .error })
     }
 
     @Test("Validation fails for date before key creation")
-    func testValidateExpirationDateBeforeCreation() {
+    func testValidateExpirationDateBeforeCreation() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         // Set date to yesterday (before today's creation date)
@@ -299,34 +299,34 @@ struct KeyExpirationServiceTests {
 
         let issues = service.validateExpirationDate(beforeCreation, forKey: keyModel)
 
-        #expect(issues.count > 0)
+        #expect(!issues.isEmpty)
         #expect(issues.contains { $0.severity == .error })
     }
 
     @Test("Validation warns for date too far in future")
-    func testValidateExpirationDateTooFarFuture() {
+    func testValidateExpirationDateTooFarFuture() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         let farFuture = Calendar.current.date(byAdding: .year, value: 10, to: Date())!
 
         let issues = service.validateExpirationDate(farFuture, forKey: keyModel)
 
-        #expect(issues.count > 0)
+        #expect(!issues.isEmpty)
         #expect(issues.contains { $0.message.contains("5 years") && $0.severity == .warning })
     }
 
     @Test("Validation passes for valid future date")
-    func testValidateExpirationDateValid() {
+    func testValidateExpirationDateValid() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         let validDate = Calendar.current.date(byAdding: .year, value: 2, to: Date())!
@@ -339,27 +339,27 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("Validation fails for current date")
-    func testValidateExpirationDateNow() {
+    func testValidateExpirationDateNow() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         let issues = service.validateExpirationDate(Date(), forKey: keyModel)
 
-        #expect(issues.count > 0)
+        #expect(!issues.isEmpty)
         #expect(issues.contains { $0.message.contains("future") && $0.severity == .error })
     }
 
     @Test("Validation accepts date one year in future")
-    func testValidateExpirationDateOneYear() {
+    func testValidateExpirationDateOneYear() throws {
         let service = KeyExpirationService.shared
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         let oneYear = Calendar.current.date(byAdding: .year, value: 1, to: Date())!
@@ -376,7 +376,7 @@ struct KeyExpirationServiceTests {
         let service = KeyExpirationService.shared
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "expires@example.com", passphrase: "testpass")
+        let key = try keyGen.generate(for: "expires@example.com", passphrase: "testpass")
         let keyModel = PGPKeyModel(from: key)
         let newExpirationDate = Calendar.current.date(byAdding: .month, value: 6, to: Date())!
 
@@ -394,11 +394,11 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("extendExpiration wraps unsupported passphrase failures as unknown error")
-    func testExtendExpirationInvalidPassphrase() async {
+    func testExtendExpirationInvalidPassphrase() async throws {
         let service = KeyExpirationService.shared
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "expires@example.com", passphrase: "testpass")
+        let key = try keyGen.generate(for: "expires@example.com", passphrase: "testpass")
         let keyModel = PGPKeyModel(from: key)
         let newExpirationDate = Calendar.current.date(byAdding: .month, value: 6, to: Date())!
 
@@ -423,9 +423,9 @@ struct KeyExpirationServiceTests {
     // MARK: - extendExpiration Error Handling Tests
 
     @Test("extendExpiration fails for public-only key")
-    func testExtendExpirationPublicKeyError() async {
+    func testExtendExpirationPublicKeyError() async throws {
         let service = KeyExpirationService.shared
-        let keyModel = createTestKey(passphrase: "pass", isSecret: false)
+        let keyModel = try createTestKey(passphrase: "pass", isSecret: false)
         let futureDate = Calendar.current.date(byAdding: .year, value: 1, to: Date())!
 
         do {
@@ -448,9 +448,9 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("extendExpiration fails for past date")
-    func testExtendExpirationPastDateError() async {
+    func testExtendExpirationPastDateError() async throws {
         let service = KeyExpirationService.shared
-        let keyModel = createTestKey(passphrase: "pass")
+        let keyModel = try createTestKey(passphrase: "pass")
         let pastDate = Date().addingTimeInterval(-86400)
 
         do {
@@ -473,9 +473,9 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("extendExpiration fails for empty passphrase")
-    func testExtendExpirationEmptyPassphraseError() async {
+    func testExtendExpirationEmptyPassphraseError() async throws {
         let service = KeyExpirationService.shared
-        let keyModel = createTestKey(passphrase: "pass")
+        let keyModel = try createTestKey(passphrase: "pass")
         let futureDate = Calendar.current.date(byAdding: .year, value: 1, to: Date())!
 
         do {
@@ -498,9 +498,9 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("extendExpiration sets lastError on failure")
-    func testExtendExpirationSetsLastError() async {
+    func testExtendExpirationSetsLastError() async throws {
         let service = KeyExpirationService.shared
-        let keyModel = createTestKey(passphrase: "pass")
+        let keyModel = try createTestKey(passphrase: "pass")
         let futureDate = Calendar.current.date(byAdding: .year, value: 1, to: Date())!
 
         do {
@@ -524,7 +524,7 @@ struct KeyExpirationServiceTests {
     @Test("extendExpiration resets isProcessing flag")
     func testExtendExpirationResetsProcessingFlag() async throws {
         let service = KeyExpirationService.shared
-        let successKey = createTestKey(email: "processing-success@example.com", passphrase: "pass")
+        let successKey = try createTestKey(email: "processing-success@example.com", passphrase: "pass")
         let successDate = Calendar.current.date(byAdding: .month, value: 6, to: Date())!
 
         _ = try await service.extendExpirationAsync(
@@ -534,7 +534,7 @@ struct KeyExpirationServiceTests {
         )
         #expect(!service.isProcessing)
 
-        let failureKey = createTestKey(email: "processing-failure@example.com", passphrase: "pass")
+        let failureKey = try createTestKey(email: "processing-failure@example.com", passphrase: "pass")
         let failureDate = Calendar.current.date(byAdding: .year, value: 1, to: Date())!
 
         do {
@@ -557,9 +557,9 @@ struct KeyExpirationServiceTests {
 
     @Test("extendExpirationAsync completes on main thread")
     @MainActor
-    func testExtendExpirationAsyncMainThread() async {
+    func testExtendExpirationAsyncMainThread() async throws {
         let service = KeyExpirationService.shared
-        let keyModel = createTestKey(email: "async-main@example.com", passphrase: "pass")
+        let keyModel = try createTestKey(email: "async-main@example.com", passphrase: "pass")
         let futureDate = Calendar.current.date(byAdding: .month, value: 6, to: Date())!
 
         do {
@@ -580,9 +580,9 @@ struct KeyExpirationServiceTests {
 
     @Test("extendExpirationAsync returns failure for invalid input")
     @MainActor
-    func testExtendExpirationAsyncFailure() async {
+    func testExtendExpirationAsyncFailure() async throws {
         let service = KeyExpirationService.shared
-        let keyModel = createTestKey(passphrase: "pass")
+        let keyModel = try createTestKey(passphrase: "pass")
         let pastDate = Date().addingTimeInterval(-86400)
 
         do {
@@ -606,9 +606,9 @@ struct KeyExpirationServiceTests {
 
     @Test("extendExpirationAsync handles empty passphrase")
     @MainActor
-    func testExtendExpirationAsyncEmptyPassphrase() async {
+    func testExtendExpirationAsyncEmptyPassphrase() async throws {
         let service = KeyExpirationService.shared
-        let keyModel = createTestKey(passphrase: "pass")
+        let keyModel = try createTestKey(passphrase: "pass")
         let futureDate = Calendar.current.date(byAdding: .year, value: 1, to: Date())!
 
         do {
@@ -633,11 +633,11 @@ struct KeyExpirationServiceTests {
     // MARK: - OperationError mapping
 
     @Test("extendExpiration wraps OperationError unchanged — no double wrapping")
-    func testExtendExpirationDoesNotRewrapOperationError() async {
+    func testExtendExpirationDoesNotRewrapOperationError() async throws {
         // When extendedKey throws an OperationError directly (e.g. passphraseRequired),
         // OperationError.from(_:) must pass it through unmodified, not wrap it in unknownError.
         let service = KeyExpirationService.shared
-        let keyModel = createTestKey(passphrase: "correct-pass")
+        let keyModel = try createTestKey(passphrase: "correct-pass")
         let futureDate = Calendar.current.date(byAdding: .year, value: 1, to: Date())!
 
         do {
@@ -660,9 +660,9 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("extendExpiration wraps OperationError.noSecretKey unchanged")
-    func testExtendExpirationDoesNotRewrapNoSecretKey() async {
+    func testExtendExpirationDoesNotRewrapNoSecretKey() async throws {
         let service = KeyExpirationService.shared
-        let publicKeyModel = createTestKey(passphrase: "pass", isSecret: false)
+        let publicKeyModel = try createTestKey(passphrase: "pass", isSecret: false)
         let futureDate = Calendar.current.date(byAdding: .year, value: 1, to: Date())!
 
         do {
@@ -688,7 +688,7 @@ struct KeyExpirationServiceTests {
     @Test("extendExpiration preserves verification metadata from original key")
     func testExtendExpirationPreservesVerificationMetadata() async throws {
         let service = KeyExpirationService.shared
-        let baseKey = createTestKey(email: "meta@example.com", passphrase: "meta-pass")
+        let baseKey = try createTestKey(email: "meta@example.com", passphrase: "meta-pass")
 
         // Build a key model with explicit verification metadata.
         let verificationDate = Date(timeIntervalSince1970: 1_000_000)
@@ -720,7 +720,7 @@ struct KeyExpirationServiceTests {
     @Test("extendExpiration preserves unverified state from original key")
     func testExtendExpirationPreservesUnverifiedState() async throws {
         let service = KeyExpirationService.shared
-        let key = createTestKey(email: "unverified@example.com", passphrase: "unver-pass")
+        let key = try createTestKey(email: "unverified@example.com", passphrase: "unver-pass")
 
         let futureDate = Calendar.current.date(byAdding: .month, value: 3, to: Date())!
         let updatedKey = try await service.extendExpirationAsync(
@@ -737,11 +737,11 @@ struct KeyExpirationServiceTests {
     // MARK: - validateExpirationDate boundary
 
     @Test("validateExpirationDate at exactly 5-year boundary produces no warning")
-    func testValidateExpirationDateExactFiveYears() {
+    func testValidateExpirationDateExactFiveYears() throws {
         let service = KeyExpirationService.shared
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "boundary@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "boundary@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         // Exactly 5 years from now is within the limit, so no warning expected.
@@ -753,11 +753,11 @@ struct KeyExpirationServiceTests {
     }
 
     @Test("validateExpirationDate just past 5-year boundary produces warning")
-    func testValidateExpirationDateJustPastFiveYears() {
+    func testValidateExpirationDateJustPastFiveYears() throws {
         let service = KeyExpirationService.shared
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "boundary2@example.com", passphrase: "pass")
+        let key = try keyGen.generate(for: "boundary2@example.com", passphrase: "pass")
         let keyModel = PGPKeyModel(from: key)
 
         let fiveYearsPlusOneDay = Calendar.current.date(

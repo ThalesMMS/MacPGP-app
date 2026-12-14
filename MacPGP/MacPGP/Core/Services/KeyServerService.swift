@@ -81,7 +81,7 @@ final class KeyServerService {
                 throw KeyServerError.invalidResponse
             }
 
-            guard (200...299).contains(httpResponse.statusCode) else {
+            guard (200 ... 299).contains(httpResponse.statusCode) else {
                 if httpResponse.statusCode == 404 {
                     throw KeyServerError.keyNotFound
                 }
@@ -141,7 +141,7 @@ final class KeyServerService {
                 throw KeyServerError.invalidResponse
             }
 
-            guard (200...299).contains(httpResponse.statusCode) else {
+            guard (200 ... 299).contains(httpResponse.statusCode) else {
                 if httpResponse.statusCode == 404 {
                     throw KeyServerError.keyNotFound
                 }
@@ -267,10 +267,10 @@ final class KeyServerService {
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
 
         var body = Data()
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"keytext\"\r\n\r\n".data(using: .utf8)!)
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"keytext\"\r\n\r\n".utf8))
         body.append(armoredData)
-        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
         request.httpBody = body
 
@@ -281,7 +281,7 @@ final class KeyServerService {
                 throw KeyServerError.invalidResponse
             }
 
-            guard (200...299).contains(httpResponse.statusCode) else {
+            guard (200 ... 299).contains(httpResponse.statusCode) else {
                 throw KeyServerError.serverError(statusCode: httpResponse.statusCode)
             }
 

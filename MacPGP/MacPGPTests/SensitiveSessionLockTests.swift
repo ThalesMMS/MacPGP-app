@@ -6,10 +6,10 @@
 //  and reject stale async completions afterwards (issue #143).
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 private final class LockTestKeyringPersistence: KeyringPersisting {
     private var keys: [Key]

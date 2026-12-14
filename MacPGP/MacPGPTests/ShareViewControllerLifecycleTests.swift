@@ -77,9 +77,9 @@ struct ShareViewControllerLifecycleTests {
     private func sourceBlock(named marker: String, in source: String) throws -> Substring {
         let start = try #require(source.range(of: marker)?.lowerBound)
         let remainingSource = source[start...]
-        let end = remainingSource.range(of: "\n    // MARK:", options: [], range: remainingSource.index(after: start)..<remainingSource.endIndex)?.lowerBound
+        let end = remainingSource.range(of: "\n    // MARK:", options: [], range: remainingSource.index(after: start) ..< remainingSource.endIndex)?.lowerBound
             ?? source.endIndex
 
-        return source[start..<end]
+        return source[start ..< end]
     }
 }

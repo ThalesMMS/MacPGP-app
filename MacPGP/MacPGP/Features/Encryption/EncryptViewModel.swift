@@ -1,6 +1,6 @@
 import Foundation
-import SwiftUI
 import Security
+import SwiftUI
 
 @MainActor
 @Observable
@@ -305,6 +305,11 @@ final class EncryptViewModel: SensitiveSessionState {
             return
         }
 
+        guard let outputLocation = sessionState.encryptOutputLocation else {
+            requestChoosingOutputLocation()
+            return
+        }
+
         if let signerKey = sessionState.encryptSignerKey, passphrase.isEmpty {
             retrieveSigningPassphraseIfNeeded(for: signerKey, pending: .files) { [weak self] in
                 self?.encryptFiles()
@@ -312,6 +317,10 @@ final class EncryptViewModel: SensitiveSessionState {
             return
         }
 
+        startFileEncryption(inputFiles: inputFiles, outputLocation: outputLocation)
+    }
+
+    private func startFileEncryption(inputFiles: [URL], outputLocation: URL) {
         cancelEncryption()
         let runID = UUID()
         encryptionRunID = runID
@@ -323,7 +332,6 @@ final class EncryptViewModel: SensitiveSessionState {
         sessionState.encryptOutputText = ""
         sessionState.encryptOutputFiles = []
 
-        let outputLocation = sessionState.encryptOutputLocation
         let recipients = Array(sessionState.encryptSelectedRecipients)
         let signer = sessionState.encryptSignerKey
         let usePassphrase = passphrase.isEmpty ? nil : passphrase

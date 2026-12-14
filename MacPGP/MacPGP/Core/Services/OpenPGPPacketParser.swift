@@ -90,13 +90,13 @@ nonisolated internal enum OpenPGPPacketParser {
         }
 
         var issuer = IssuerSubpackets()
-        issuer.scan(packetBody, range: hashedSubpacketStart..<hashedSubpacketEnd)
+        issuer.scan(packetBody, range: hashedSubpacketStart ..< hashedSubpacketEnd)
 
         if let unhashedSubpacketLength = readScalar(packetBody, at: hashedSubpacketEnd, size: lengthFieldSize) {
             let unhashedSubpacketStart = hashedSubpacketEnd + lengthFieldSize
             let unhashedSubpacketEnd = unhashedSubpacketStart + unhashedSubpacketLength
             if unhashedSubpacketEnd <= packetBody.count {
-                issuer.scan(packetBody, range: unhashedSubpacketStart..<unhashedSubpacketEnd)
+                issuer.scan(packetBody, range: unhashedSubpacketStart ..< unhashedSubpacketEnd)
             }
         }
 
@@ -137,7 +137,7 @@ nonisolated internal enum OpenPGPPacketParser {
                 }
 
                 let type = bytes[offset] & 0x7F
-                let body = bytes[(offset + 1)..<(offset + subpacketLength)]
+                let body = bytes[(offset + 1) ..< (offset + subpacketLength)]
 
                 switch type {
                 case 16 where keyID == nil && body.count == 8:
@@ -178,7 +178,7 @@ nonisolated internal enum OpenPGPPacketParser {
             return nil
         }
 
-        return bytes[offset..<(offset + size)].reduce(0) { ($0 << 8) | Int($1) }
+        return bytes[offset ..< (offset + size)].reduce(0) { ($0 << 8) | Int($1) }
     }
 
     private static func readPacket(in bytes: [UInt8], offset: inout Int) -> (tag: UInt8, bodyRange: Range<Int>)? {
@@ -229,7 +229,7 @@ nonisolated internal enum OpenPGPPacketParser {
         }
 
         offset = bodyEnd
-        return (packetTag, bodyStart..<bodyEnd)
+        return (packetTag, bodyStart ..< bodyEnd)
     }
 
     private static func readNewFormatPacketLength(in bytes: [UInt8], offset: Int) -> (length: Int, headerLength: Int)? {
@@ -240,9 +240,9 @@ nonisolated internal enum OpenPGPPacketParser {
         let firstOctet = bytes[offset]
 
         switch firstOctet {
-        case 0..<192:
+        case 0 ..< 192:
             return (Int(firstOctet), 1)
-        case 192..<224:
+        case 192 ..< 224:
             guard offset + 1 < bytes.count else {
                 return nil
             }
@@ -260,7 +260,7 @@ nonisolated internal enum OpenPGPPacketParser {
                          (Int(bytes[offset + 3]) << 8) |
                          Int(bytes[offset + 4])
             return (length, 5)
-        case 224..<255:
+        case 224 ..< 255:
             return nil
         default:
             return nil
@@ -307,9 +307,9 @@ nonisolated internal enum OpenPGPPacketParser {
         let firstOctet = bytes[offset]
 
         switch firstOctet {
-        case 0..<192:
+        case 0 ..< 192:
             return (Int(firstOctet), 1)
-        case  192..<255:
+        case  192 ..< 255:
             guard offset + 1 < upperBound else {
                 return nil
             }

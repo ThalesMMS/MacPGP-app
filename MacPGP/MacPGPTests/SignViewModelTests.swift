@@ -7,20 +7,20 @@
 //
 
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @MainActor
 @Suite("SignViewModel Tests")
 struct SignViewModelTests {
-    private static let sharedSigner: PGPKeyModel = {
+    private static let sharedSigner: Result<PGPKeyModel, Error> = Result {
         let generator = KeyGenerator()
         generator.keyBitsLength = 2048
-        return PGPKeyModel(from: try! generator.generate(for: "signviewmodel-signer@example.com", passphrase: "pp"))
-    }()
+        return PGPKeyModel(from: try generator.generate(for: "signviewmodel-signer@example.com", passphrase: "pp"))
+    }
 
-    private func signer() -> PGPKeyModel { Self.sharedSigner }
+    private func signer() throws -> PGPKeyModel { try Self.sharedSigner.get() }
 
     private func makeCache() -> PassphraseCache {
         PassphraseCache(
@@ -39,8 +39,8 @@ struct SignViewModelTests {
     }
 
     @Test("successful text signing publishes output, caches passphrase, clears field")
-    func signTextSuccess() async {
-        let key = signer()
+    func signTextSuccess() async throws {
+        let key = try signer()
         let session = textSession(signer: key)
         let fake = FakeSignatureService()
         fake.signMessageResult = .success("-----BEGIN PGP SIGNED MESSAGE-----")
@@ -58,8 +58,8 @@ struct SignViewModelTests {
     }
 
     @Test("successful file signing publishes the output file")
-    func signFileSuccess() async {
-        let key = signer()
+    func signFileSuccess() async throws {
+        let key = try signer()
         let session = SessionStateManager()
         session.signInputMode = .file
         session.signSelectedFile = URL(fileURLWithPath: "/tmp/input.txt")
@@ -78,8 +78,8 @@ struct SignViewModelTests {
     }
 
     @Test("wrong passphrase clears the field and re-prompts")
-    func wrongPassphraseRetries() async {
-        let key = signer()
+    func wrongPassphraseRetries() async throws {
+        let key = try signer()
         let session = textSession(signer: key)
         let fake = FakeSignatureService()
         fake.signMessageResult = .failure(OperationError.invalidPassphrase)
@@ -95,8 +95,8 @@ struct SignViewModelTests {
     }
 
     @Test("non-passphrase failure surfaces an error")
-    func genericFailureShowsError() async {
-        let key = signer()
+    func genericFailureShowsError() async throws {
+        let key = try signer()
         let session = textSession(signer: key)
         let fake = FakeSignatureService()
         fake.signMessageResult = .failure(OperationError.signingFailed(underlying: nil))
@@ -112,8 +112,8 @@ struct SignViewModelTests {
     }
 
     @Test("cancel prevents a late completion from updating output")
-    func cancelPreventsStaleOutput() async {
-        let key = signer()
+    func cancelPreventsStaleOutput() async throws {
+        let key = try signer()
         let session = textSession(signer: key)
         let fake = FakeSignatureService()
         fake.gate = true
@@ -128,15 +128,15 @@ struct SignViewModelTests {
         vm.cancel()
         fake.release()
         await waitUntil("fake completed") { fake.completedCalls == 1 }
-        for _ in 0..<5 { await Task.yield() }
+        for _ in 0 ..< 5 { await Task.yield() }
 
         #expect(session.signOutputText.isEmpty)
         #expect(!vm.isProcessing)
     }
 
     @Test("signer removal clears the stale selection")
-    func signerRemovalClearsSelection() {
-        let key = signer()
+    func signerRemovalClearsSelection() throws {
+        let key = try signer()
         let session = SessionStateManager()
         session.signSignerKey = key
         // An empty keyring exposes no signing keys, so the selected signer is stale.
@@ -147,8 +147,8 @@ struct SignViewModelTests {
     }
 
     @Test("handleLock clears passphrase state")
-    func handleLockClearsState() {
-        let key = signer()
+    func handleLockClearsState() throws {
+        let key = try signer()
         let session = textSession(signer: key)
         let vm = SignViewModel(keyringService: KeyringService(), sessionState: session, signatureService: FakeSignatureService(), passphraseCache: makeCache())
         vm.passphrase = "secret"

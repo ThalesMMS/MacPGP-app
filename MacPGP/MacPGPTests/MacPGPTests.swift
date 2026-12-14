@@ -5,9 +5,9 @@
 //  Created by Thales Matheus Mendonça Santos on 04/02/26.
 //
 
-import Testing
 import Foundation
 @testable import MacPGP
+import Testing
 
 struct MacPGPTests {
 
@@ -22,5 +22,4 @@ struct MacPGPTests {
 
         #expect(registeredExtensions.isSuperset(of: ["asc", "gpg", "pgp"]))
     }
-
 }

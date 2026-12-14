@@ -82,7 +82,11 @@ struct KeyringView: View {
         }
         .alert(viewModel.alertTitle, isPresented: $vm.showingAlert) {
             if viewModel.canRetryCleanup {
-                Button(String(localized: "keyring.retry_cleanup", defaultValue: "Retry Cleanup", comment: "Button to retry deleted-key metadata and Keychain cleanup")) {
+                Button(String(
+                    localized: "keyring.retry_cleanup",
+                    defaultValue: "Retry Cleanup",
+                    comment: "Button to retry deleted-key metadata and Keychain cleanup"
+                )) {
                     viewModel.retryDeletedKeyCleanup()
                 }
             }
@@ -138,8 +142,14 @@ struct KeyringView: View {
             .labelsHidden()
             .frame(width: 130)
 
-            Button(action: { showingKeyserverSearch = true }) {
-                Label(String(localized: "keyring.toolbar.search_keyserver", defaultValue: "Search Keyserver", comment: "Button to search key server"), systemImage: "magnifyingglass")
+            Button {
+                showingKeyserverSearch = true
+            } label: {
+                Label(String(
+                    localized: "keyring.toolbar.search_keyserver",
+                    defaultValue: "Search Keyserver",
+                    comment: "Button to search key server"
+                ), systemImage: "magnifyingglass")
             }
             .buttonStyle(.borderless)
 

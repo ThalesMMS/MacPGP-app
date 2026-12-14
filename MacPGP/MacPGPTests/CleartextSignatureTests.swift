@@ -11,10 +11,10 @@
 //  environment; record the generating tool/version with any such fixture.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 private final class CleartextTestKeyringPersistence: KeyringPersisting {
     private var keys: [Key]
@@ -43,21 +43,21 @@ struct CleartextSignatureTests {
 
     private static let passphrase = "cleartext-pass"
 
-    private func makeService() -> (service: SigningService, model: PGPKeyModel) {
+    private func makeService() throws -> (service: SigningService, model: PGPKeyModel) {
         let generator = KeyGenerator()
         generator.keyAlgorithm = .RSA
         generator.keyBitsLength = 2048
-        let key = try! generator.generate(for: "cleartext-\(UUID().uuidString)@test.local", passphrase: Self.passphrase)
+        let key = try generator.generate(for: "cleartext-\(UUID().uuidString)@test.local", passphrase: Self.passphrase)
         let keyring = KeyringService(persistence: CleartextTestKeyringPersistence(keys: [key]))
         return (SigningService(keyringService: keyring), PGPKeyModel(from: key))
     }
 
     /// Content integrity independent of the trailing line ending and CRLF/LF.
     private func canonical(_ text: String?) -> String? {
-        guard var t = text else { return nil }
-        t = t.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        while t.hasSuffix("\n") { t.removeLast() }
-        return t
+        guard var normalized = text else { return nil }
+        normalized = normalized.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        while normalized.hasSuffix("\n") { normalized.removeLast() }
+        return normalized
     }
 
     private func sign(_ message: String, _ env: (service: SigningService, model: PGPKeyModel)) throws -> String {
@@ -66,7 +66,7 @@ struct CleartextSignatureTests {
 
     @Test("Lines beginning with a hyphen are dash-escaped and restored")
     func testDashEscaping() throws {
-        let env = makeService()
+        let env = try makeService()
         let message = "- a line starting with a dash\nnormal line\n-another dash"
 
         let signed = try sign(message, env)
@@ -83,7 +83,7 @@ struct CleartextSignatureTests {
 
     @Test("CRLF source input verifies and recovers canonically")
     func testCRLFInput() throws {
-        let env = makeService()
+        let env = try makeService()
         let message = "line one\r\nline two\r\nline three"
 
         let signed = try sign(message, env)
@@ -95,7 +95,7 @@ struct CleartextSignatureTests {
 
     @Test("LF source input verifies and recovers canonically")
     func testLFInput() throws {
-        let env = makeService()
+        let env = try makeService()
         let message = "line one\nline two\nline three"
 
         let signed = try sign(message, env)
@@ -107,7 +107,7 @@ struct CleartextSignatureTests {
 
     @Test("Empty message signs and verifies")
     func testEmptyMessage() throws {
-        let env = makeService()
+        let env = try makeService()
 
         let signed = try sign("", env)
         #expect(signed.contains("-----BEGIN PGP SIGNED MESSAGE-----"))
@@ -118,7 +118,7 @@ struct CleartextSignatureTests {
 
     @Test("Tampering the cleartext body invalidates the signature")
     func testTamperedCleartextInvalid() throws {
-        let env = makeService()
+        let env = try makeService()
         let signed = try sign("Authentic content", env)
 
         let tampered = signed.replacingOccurrences(of: "Authentic content", with: "Forged content")
@@ -130,7 +130,7 @@ struct CleartextSignatureTests {
 
     @Test("Recovered cleartext content matches the signed content")
     func testRecoveredContentMatches() throws {
-        let env = makeService()
+        let env = try makeService()
         let signed = try sign("Hello", env)
 
         let verified = try env.service.verify(message: signed)
@@ -142,7 +142,7 @@ struct CleartextSignatureTests {
 
     @Test("Trailing whitespace is stripped per canonical cleartext rules")
     func testTrailingWhitespaceStripped() throws {
-        let env = makeService()
+        let env = try makeService()
         let signed = try sign("content with trailing spaces   ", env)
 
         let verified = try env.service.verify(message: signed)

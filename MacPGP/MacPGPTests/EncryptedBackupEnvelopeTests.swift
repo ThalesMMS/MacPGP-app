@@ -6,18 +6,18 @@
 //  envelope with V1 read-compatibility and bounded KDF parameters.
 //
 
-import Foundation
-import Testing
 import CryptoKit
+import Foundation
 @testable import MacPGP
+import Testing
 
 @Suite("Encrypted Backup Envelope Tests")
 struct EncryptedBackupEnvelopeTests {
     private let passphrase = "correct horse battery staple"
     private let plaintext = Data("-----BEGIN MACPGP BACKUP-----\nsecret keyring contents\n".utf8)
 
-    private func fixedNonce() -> AES.GCM.Nonce {
-        try! AES.GCM.Nonce(data: Data(repeating: 0x24, count: 12))
+    private func fixedNonce() throws -> AES.GCM.Nonce {
+        try AES.GCM.Nonce(data: Data(repeating: 0x24, count: 12))
     }
 
     private func fixedSalt() -> Data {
@@ -96,21 +96,21 @@ struct EncryptedBackupEnvelopeTests {
 
     @Test("Deterministic V2 seal is byte-stable and self-describing")
     func testDeterministicVector() throws {
-        let a = try EncryptedBackupEnvelope.sealV2(
+        let first = try EncryptedBackupEnvelope.sealV2(
             plaintext, passphrase: passphrase, salt: fixedSalt(), nonce: fixedNonce(),
             iterations: 600_000, createdAt: nil
         )
-        let b = try EncryptedBackupEnvelope.sealV2(
+        let second = try EncryptedBackupEnvelope.sealV2(
             plaintext, passphrase: passphrase, salt: fixedSalt(), nonce: fixedNonce(),
             iterations: 600_000, createdAt: nil
         )
-        #expect(a == b, "Identical inputs must produce identical envelopes")
+        #expect(first == second, "Identical inputs must produce identical envelopes")
 
         // The header is self-describing and decodes to the declared parameters.
         let magicEnd = EncryptedBackupEnvelope.v2Magic.count
-        let headerLength = Int(a[magicEnd]) << 24 | Int(a[magicEnd + 1]) << 16
-            | Int(a[magicEnd + 2]) << 8 | Int(a[magicEnd + 3])
-        let headerData = a.subdata(in: (magicEnd + 4)..<(magicEnd + 4 + headerLength))
+        let headerLength = Int(first[magicEnd]) << 24 | Int(first[magicEnd + 1]) << 16
+            | Int(first[magicEnd + 2]) << 8 | Int(first[magicEnd + 3])
+        let headerData = first.subdata(in: (magicEnd + 4) ..< (magicEnd + 4 + headerLength))
         let header = try EncryptedBackupEnvelope.decodeHeader(headerData)
         #expect(header.version == 2)
         #expect(header.kdf == EncryptedBackupEnvelope.kdfPBKDF2HMACSHA256)
@@ -119,7 +119,7 @@ struct EncryptedBackupEnvelopeTests {
         #expect(header.kdfParams.keyLength == 32)
         #expect(header.salt == fixedSalt())
 
-        #expect(try EncryptedBackupEnvelope.open(a, passphrase: passphrase) == plaintext)
+        #expect(try EncryptedBackupEnvelope.open(first, passphrase: passphrase) == plaintext)
     }
 
     @Test("V3 header records the Argon2id cost (#182)")
@@ -133,7 +133,7 @@ struct EncryptedBackupEnvelopeTests {
         let headerLength = Int(sealed[magicEnd]) << 24 | Int(sealed[magicEnd + 1]) << 16
             | Int(sealed[magicEnd + 2]) << 8 | Int(sealed[magicEnd + 3])
         let header = try EncryptedBackupEnvelope.decodeHeader(
-            sealed.subdata(in: (magicEnd + 4)..<(magicEnd + 4 + headerLength))
+            sealed.subdata(in: (magicEnd + 4) ..< (magicEnd + 4 + headerLength))
         )
         #expect(header.version == 3)
         #expect(header.kdf == EncryptedBackupEnvelope.kdfArgon2id)

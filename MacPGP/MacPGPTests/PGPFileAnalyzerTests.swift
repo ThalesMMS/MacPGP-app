@@ -4,8 +4,8 @@
 //
 
 import Foundation
-import Testing
 @testable import MacPGP
+import Testing
 
 @Suite("PGPFileAnalyzer Tests")
 struct PGPFileAnalyzerTests {

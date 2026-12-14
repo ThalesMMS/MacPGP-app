@@ -92,7 +92,10 @@ struct FingerprintVerificationView: View {
                         Image(systemName: "checkmark.seal.fill")
                         Text("keydetails.already_verified")
                         if let date = key.verificationDate {
-                            Text(String.localizedStringWithFormat(NSLocalizedString("verification.signed_on_relative_format", comment: ""), date.formatted(date: .abbreviated, time: .omitted)))
+                            Text(String.localizedStringWithFormat(
+                                NSLocalizedString("verification.signed_on_relative_format", comment: ""),
+                                date.formatted(date: .abbreviated, time: .omitted)
+                            ))
                         }
                     }
                     .font(.caption)
@@ -128,12 +131,16 @@ struct FingerprintVerificationView: View {
                     )
 
                 HStack(spacing: 12) {
-                    Button(action: { viewModel.copyFingerprint() }) {
+                    Button {
+                        viewModel.copyFingerprint()
+                    } label: {
                         Label("common.copy", systemImage: "doc.on.doc")
                     }
                     .buttonStyle(.bordered)
 
-                    Button(action: { viewModel.toggleAudioPlayback() }) {
+                    Button {
+                        viewModel.toggleAudioPlayback()
+                    } label: {
                         Label(
                             viewModel.audioService.isPlaying ? "Stop" : "Read Aloud",
                             systemImage: viewModel.audioService.isPlaying ? "stop.fill" : "speaker.wave.2"
@@ -158,7 +165,9 @@ struct FingerprintVerificationView: View {
 
                 Spacer()
 
-                Button(action: { vm.showQRCode.toggle() }) {
+                Button {
+                    vm.showQRCode.toggle()
+                } label: {
                     Label(
                         vm.showQRCode ? "Hide" : "Show",
                         systemImage: vm.showQRCode ? "chevron.up" : "chevron.down"
@@ -200,7 +209,9 @@ struct FingerprintVerificationView: View {
 
                 Spacer()
 
-                Button(action: { vm.showComparison.toggle() }) {
+                Button {
+                    vm.showComparison.toggle()
+                } label: {
                     Label(
                         vm.showComparison ? "Hide" : "Show",
                         systemImage: vm.showComparison ? "chevron.up" : "chevron.down"
@@ -343,7 +354,9 @@ struct FingerprintVerificationView: View {
                 }
                 .pickerStyle(.segmented)
 
-                Button(action: { viewModel.markAsVerified() }) {
+                Button {
+                    viewModel.markAsVerified()
+                } label: {
                     Label("keydetails.mark_as_verified", systemImage: "checkmark.seal.fill")
                         .frame(maxWidth: .infinity)
                 }
@@ -398,7 +411,10 @@ struct FingerprintVerificationView: View {
                     .font(.title2)
                     .fontWeight(.bold)
 
-                Text(String.localizedStringWithFormat(NSLocalizedString("verification.marked_verified_format", comment: ""), key.displayName, viewModel.selectedMethod.displayName))
+                Text(String.localizedStringWithFormat(
+                    NSLocalizedString("verification.marked_verified_format", comment: ""),
+                    key.displayName, viewModel.selectedMethod.displayName
+                ))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

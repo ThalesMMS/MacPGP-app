@@ -5,10 +5,10 @@
 //  Created by auto-claude on 04/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("SigningService Tests")
@@ -24,23 +24,33 @@ struct SigningServiceTests {
         return KeyringService(persistence: KeyringPersistence(directoryOverride: directory))
     }
 
-    func createTestKeyPair(email: String, passphrase: String) -> PGPKeyModel {
+    func createTestKeyPair(email: String, passphrase: String) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: email, passphrase: passphrase)
+        let key = try keyGen.generate(for: email, passphrase: passphrase)
         return PGPKeyModel(from: key)
     }
 
-    func setupTestEnvironment() -> (service: SigningService, keyring: KeyringService, signerKey: PGPKeyModel) {
+    private struct Environment {
+        let service: SigningService
+        let keyring: KeyringService
+        let signerKey: PGPKeyModel
+    }
+
+    private func setupTestEnvironment() throws -> Environment {
         let keyring = makeIsolatedKeyring()
 
-        let signerKey = createTestKeyPair(email: "signer@test.local", passphrase: "signer-pass")
+        let signerKey = try createTestKeyPair(email: "signer@test.local", passphrase: "signer-pass")
 
         try? keyring.addKey(signerKey.rawKey)
 
         let service = SigningService(keyringService: keyring)
 
-        return (service, keyring, signerKey)
+        return Environment(
+            service: service,
+            keyring: keyring,
+            signerKey: signerKey
+        )
     }
 
     func cleanupTestKeys(keyring: KeyringService, keys: [PGPKeyModel]) {
@@ -53,14 +63,14 @@ struct SigningServiceTests {
 
     @Test("Sign data successfully with detached signature")
     func testSignDataDetached() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let testData = "Hello, World!".data(using: .utf8)!
+        let testData = Data("Hello, World!".utf8)
 
-        let signedData = try service.sign(
+        let signedData = try env.service.sign(
             data: testData,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: true
@@ -76,14 +86,14 @@ struct SigningServiceTests {
 
     @Test("Sign data successfully with inline signature")
     func testSignDataInline() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let testData = "Inline signature test".data(using: .utf8)!
+        let testData = Data("Inline signature test".utf8)
 
-        let signedData = try service.sign(
+        let signedData = try env.service.sign(
             data: testData,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: false,
             armored: true
@@ -98,14 +108,14 @@ struct SigningServiceTests {
 
     @Test("Sign data without armor")
     func testSignDataBinary() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let testData = "Binary signature".data(using: .utf8)!
+        let testData = Data("Binary signature".utf8)
 
-        let signedData = try service.sign(
+        let signedData = try env.service.sign(
             data: testData,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: false
@@ -118,16 +128,16 @@ struct SigningServiceTests {
     }
 
     @Test("Sign data throws error with wrong passphrase")
-    func testSignDataWrongPassphrase() {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+    func testSignDataWrongPassphrase() throws {
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let testData = "Test".data(using: .utf8)!
+        let testData = Data("Test".utf8)
 
         #expect(throws: OperationError.self) {
-            try service.sign(
+            try env.service.sign(
                 data: testData,
-                using: signerKey,
+                using: env.signerKey,
                 passphrase: "wrong-passphrase",
                 detached: true
             )
@@ -135,12 +145,12 @@ struct SigningServiceTests {
     }
 
     @Test("Sign data throws error with key not found")
-    func testSignDataKeyNotFound() {
+    func testSignDataKeyNotFound() throws {
         let keyring = KeyringService()
         let service = SigningService(keyringService: keyring)
 
-        let fakeKey = createTestKeyPair(email: "fake@test.local", passphrase: "pass")
-        let testData = "Test".data(using: .utf8)!
+        let fakeKey = try createTestKeyPair(email: "fake@test.local", passphrase: "pass")
+        let testData = Data("Test".utf8)
 
         #expect(throws: OperationError.self) {
             try service.sign(
@@ -156,14 +166,14 @@ struct SigningServiceTests {
 
     @Test("Sign message with cleartext signature")
     func testSignMessageCleartext() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "This is a cleartext signed message"
 
-        let signedMessage = try service.sign(
+        let signedMessage = try env.service.sign(
             message: testMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: true,
             detached: false,
@@ -178,14 +188,14 @@ struct SigningServiceTests {
 
     @Test("Sign message with inline signature")
     func testSignMessageInline() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "Inline signed message"
 
-        let signedMessage = try service.sign(
+        let signedMessage = try env.service.sign(
             message: testMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: false,
             detached: false,
@@ -198,14 +208,14 @@ struct SigningServiceTests {
 
     @Test("Sign message with detached signature")
     func testSignMessageDetached() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "Message with detached signature"
 
-        let signature = try service.sign(
+        let signature = try env.service.sign(
             message: testMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: false,
             detached: true,
@@ -219,14 +229,14 @@ struct SigningServiceTests {
 
     @Test("Sign message without armor returns base64")
     func testSignMessageBinary() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "Binary message signature"
 
-        let signature = try service.sign(
+        let signature = try env.service.sign(
             message: testMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: false,
             detached: true,
@@ -241,16 +251,16 @@ struct SigningServiceTests {
     }
 
     @Test("Sign message with wrong passphrase throws error")
-    func testSignMessageWrongPassphrase() {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+    func testSignMessageWrongPassphrase() throws {
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "Test message"
 
         #expect(throws: OperationError.self) {
-            try service.sign(
+            try env.service.sign(
                 message: testMessage,
-                using: signerKey,
+                using: env.signerKey,
                 passphrase: "wrong-pass",
                 cleartext: true
             )
@@ -261,8 +271,8 @@ struct SigningServiceTests {
 
     @Test("Sign file with detached signature")
     func testSignFileDetached() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("test-sign-\(UUID().uuidString).txt")
@@ -273,9 +283,9 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let signatureFile = try service.sign(
+        let signatureFile = try env.service.sign(
             file: testFile,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: true
@@ -294,8 +304,8 @@ struct SigningServiceTests {
 
     @Test("Sign file with inline signature")
     func testSignFileInline() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("test-inline-\(UUID().uuidString).txt")
@@ -306,9 +316,9 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let signedFile = try service.sign(
+        let signedFile = try env.service.sign(
             file: testFile,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: false,
             armored: true
@@ -327,8 +337,8 @@ struct SigningServiceTests {
 
     @Test("Sign file with binary signature")
     func testSignFileBinary() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("test-binary-sig-\(UUID().uuidString).txt")
@@ -339,9 +349,9 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let signatureFile = try service.sign(
+        let signatureFile = try env.service.sign(
             file: testFile,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: false
@@ -357,8 +367,8 @@ struct SigningServiceTests {
 
     @Test("Sign file with custom output path")
     func testSignFileCustomOutput() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("test-custom-\(UUID().uuidString).txt")
@@ -371,9 +381,9 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: customOutput)
         }
 
-        let outputFile = try service.sign(
+        let outputFile = try env.service.sign(
             file: testFile,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             outputURL: customOutput,
@@ -386,8 +396,8 @@ struct SigningServiceTests {
 
     @Test("Sign file with wrong passphrase throws error")
     func testSignFileWrongPassphrase() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("test-wrong-pass-\(UUID().uuidString).txt")
@@ -399,33 +409,35 @@ struct SigningServiceTests {
         }
 
         #expect(throws: OperationError.self) {
-            try service.sign(
+            try env.service.sign(
                 file: testFile,
-                using: signerKey,
+                using: env.signerKey,
                 passphrase: "wrong-passphrase",
                 detached: true
             )
         }
     }
+}
 
+extension SigningServiceTests {
     // MARK: - Data Verification Tests
 
     @Test("Verify signed data successfully")
     func testVerifyData() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let testData = "Data to verify".data(using: .utf8)!
+        let testData = Data("Data to verify".utf8)
 
-        let signedData = try service.sign(
+        let signedData = try env.service.sign(
             data: testData,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: false,
             armored: true
         )
 
-        let result = try service.verify(data: signedData)
+        let result = try env.service.verify(data: signedData)
 
         #expect(result.isValid)
         #expect(result.message == "Signature is valid")
@@ -433,32 +445,32 @@ struct SigningServiceTests {
 
     @Test("Verify detached signature successfully")
     func testVerifyDetachedSignature() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let testData = "Data with detached signature".data(using: .utf8)!
+        let testData = Data("Data with detached signature".utf8)
 
-        let signature = try service.sign(
+        let signature = try env.service.sign(
             data: testData,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: false
         )
 
-        let result = try service.verify(data: testData, signature: signature)
+        let result = try env.service.verify(data: testData, signature: signature)
 
         #expect(result.isValid)
     }
 
     @Test("Verify unsigned malformed data returns verification error")
     func testVerifyUnsignedData() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let unsignedData = "This is just plain text, not signed".data(using: .utf8)!
+        let unsignedData = Data("This is just plain text, not signed".utf8)
 
-        let result = try service.verify(data: unsignedData)
+        let result = try env.service.verify(data: unsignedData)
 
         #expect(!result.isValid)
         #expect(result.isError)
@@ -478,21 +490,21 @@ struct SigningServiceTests {
 
     @Test("Verify invalid signature returns invalid")
     func testVerifyInvalidSignature() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let testData = "Original data".data(using: .utf8)!
-        let tamperedData = "Tampered data".data(using: .utf8)!
+        let testData = Data("Original data".utf8)
+        let tamperedData = Data("Tampered data".utf8)
 
-        let signature = try service.sign(
+        let signature = try env.service.sign(
             data: testData,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: false
         )
 
-        let result = try service.verify(data: tamperedData, signature: signature)
+        let result = try env.service.verify(data: tamperedData, signature: signature)
 
         #expect(!result.isValid)
     }
@@ -501,21 +513,21 @@ struct SigningServiceTests {
 
     @Test("Verify cleartext signed message successfully")
     func testVerifyCleartextMessage() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "Cleartext message to verify"
 
-        let signedMessage = try service.sign(
+        let signedMessage = try env.service.sign(
             message: testMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: true,
             detached: false,
             armored: true
         )
 
-        let result = try service.verify(message: signedMessage)
+        let result = try env.service.verify(message: signedMessage)
 
         #expect(result.isValid)
         // Cleartext verification returns librnp's recovered canonical content
@@ -525,56 +537,56 @@ struct SigningServiceTests {
 
     @Test("Verify inline signed message successfully")
     func testVerifyInlineMessage() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "Inline signed message"
 
-        let signedMessage = try service.sign(
+        let signedMessage = try env.service.sign(
             message: testMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: false,
             detached: false,
             armored: true
         )
 
-        let result = try service.verify(message: signedMessage)
+        let result = try env.service.verify(message: signedMessage)
 
         #expect(result.isValid)
     }
 
     @Test("Verify message with detached signature successfully")
     func testVerifyMessageDetachedSignature() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "Message for detached verification"
 
-        let signature = try service.sign(
+        let signature = try env.service.sign(
             message: testMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: false,
             detached: true,
             armored: true
         )
 
-        let result = try service.verify(message: testMessage, signature: signature)
+        let result = try env.service.verify(message: testMessage, signature: signature)
 
         #expect(result.isValid)
     }
 
     @Test("Verify tampered cleartext message returns invalid")
     func testVerifyTamperedCleartextMessage() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let testMessage = "Original message"
 
-        let signedMessage = try service.sign(
+        let signedMessage = try env.service.sign(
             message: testMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: true,
             detached: false,
@@ -583,7 +595,7 @@ struct SigningServiceTests {
 
         let tamperedMessage = signedMessage.replacingOccurrences(of: "Original message", with: "Tampered message")
 
-        let result = try service.verify(message: tamperedMessage)
+        let result = try env.service.verify(message: tamperedMessage)
 
         #expect(!result.isValid)
     }
@@ -592,8 +604,8 @@ struct SigningServiceTests {
 
     @Test("Verify signed file successfully")
     func testVerifyFile() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("verify-file-\(UUID().uuidString).txt")
@@ -604,9 +616,9 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let signatureFile = try service.sign(
+        let signatureFile = try env.service.sign(
             file: testFile,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: true
@@ -616,15 +628,15 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: signatureFile)
         }
 
-        let result = try service.verify(file: testFile, signatureFile: signatureFile)
+        let result = try env.service.verify(file: testFile, signatureFile: signatureFile)
 
         #expect(result.isValid)
     }
 
     @Test("Verify inline signed file successfully")
     func testVerifyInlineSignedFile() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("inline-verify-\(UUID().uuidString).txt")
@@ -635,9 +647,9 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let signedFile = try service.sign(
+        let signedFile = try env.service.sign(
             file: testFile,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: false,
             armored: true
@@ -647,15 +659,15 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: signedFile)
         }
 
-        let result = try service.verify(file: signedFile)
+        let result = try env.service.verify(file: signedFile)
 
         #expect(result.isValid)
     }
 
     @Test("Verify tampered file returns invalid")
     func testVerifyTamperedFile() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("tampered-\(UUID().uuidString).txt")
@@ -666,9 +678,9 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let signatureFile = try service.sign(
+        let signatureFile = try env.service.sign(
             file: testFile,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: true
@@ -681,7 +693,7 @@ struct SigningServiceTests {
         let tamperedContent = "Tampered file content"
         try tamperedContent.write(to: testFile, atomically: true, encoding: .utf8)
 
-        let result = try service.verify(file: testFile, signatureFile: signatureFile)
+        let result = try env.service.verify(file: testFile, signatureFile: signatureFile)
 
         #expect(!result.isValid)
     }
@@ -690,20 +702,20 @@ struct SigningServiceTests {
 
     @Test("Full sign-verify round trip for data")
     func testDataSignVerifyRoundTrip() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let originalData = "Round trip test data 🔐".data(using: .utf8)!
+        let originalData = Data("Round trip test data 🔐".utf8)
 
-        let signed = try service.sign(
+        let signed = try env.service.sign(
             data: originalData,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: false,
             armored: true
         )
 
-        let verified = try service.verify(data: signed)
+        let verified = try env.service.verify(data: signed)
 
         #expect(verified.isValid)
         #expect(verified.message == "Signature is valid")
@@ -711,29 +723,32 @@ struct SigningServiceTests {
 
     @Test("Full sign-verify round trip for cleartext message")
     func testCleartextMessageRoundTrip() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let originalMessage = "Round trip cleartext message 📝"
 
-        let signed = try service.sign(
+        let signed = try env.service.sign(
             message: originalMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: true
         )
 
-        let verified = try service.verify(message: signed)
+        let verified = try env.service.verify(message: signed)
 
         #expect(verified.isValid)
         // Recovered canonical content (see #138): compare modulo line endings.
-        #expect(verified.originalMessage?.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: CharacterSet(charactersIn: "\n")) == originalMessage)
+        let recovered = verified.originalMessage?
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
+        #expect(recovered == originalMessage)
     }
 
     @Test("Full sign-verify round trip for file")
     func testFileSignVerifyRoundTrip() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("roundtrip-\(UUID().uuidString).txt")
@@ -744,9 +759,9 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let signatureFile = try service.sign(
+        let signatureFile = try env.service.sign(
             file: testFile,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: true
@@ -756,48 +771,48 @@ struct SigningServiceTests {
             try? FileManager.default.removeItem(at: signatureFile)
         }
 
-        let verified = try service.verify(file: testFile, signatureFile: signatureFile)
+        let verified = try env.service.verify(file: testFile, signatureFile: signatureFile)
 
         #expect(verified.isValid)
     }
 
     @Test("Detached signature round trip for data")
     func testDetachedSignatureRoundTrip() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
-        let originalData = "Detached signature test".data(using: .utf8)!
+        let originalData = Data("Detached signature test".utf8)
 
-        let signature = try service.sign(
+        let signature = try env.service.sign(
             data: originalData,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             detached: true,
             armored: false
         )
 
-        let verified = try service.verify(data: originalData, signature: signature)
+        let verified = try env.service.verify(data: originalData, signature: signature)
 
         #expect(verified.isValid)
     }
 
     @Test("Detached signature round trip for message")
     func testDetachedMessageSignatureRoundTrip() throws {
-        let (service, keyring, signerKey) = setupTestEnvironment()
-        defer { cleanupTestKeys(keyring: keyring, keys: [signerKey]) }
+        let env = try setupTestEnvironment()
+        defer { cleanupTestKeys(keyring: env.keyring, keys: [env.signerKey]) }
 
         let originalMessage = "Message with detached sig"
 
-        let signature = try service.sign(
+        let signature = try env.service.sign(
             message: originalMessage,
-            using: signerKey,
+            using: env.signerKey,
             passphrase: "signer-pass",
             cleartext: false,
             detached: true,
             armored: true
         )
 
-        let verified = try service.verify(message: originalMessage, signature: signature)
+        let verified = try env.service.verify(message: originalMessage, signature: signature)
 
         #expect(verified.isValid)
     }

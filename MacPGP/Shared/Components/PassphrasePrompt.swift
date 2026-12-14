@@ -1,26 +1,6 @@
 import SwiftUI
 
-extension View {
-    func passphrasePromptAlert(
-        isPresented: Binding<Bool>,
-        passphrase: Binding<String>,
-        message: String,
-        submitTitle: String,
-        onCancel: @escaping () -> Void,
-        onSubmit: @escaping () -> Void
-    ) -> some View {
-        modifier(PassphrasePromptAlertModifier(
-            isPresented: isPresented,
-            passphrase: passphrase,
-            message: message,
-            submitTitle: submitTitle,
-            onCancel: onCancel,
-            onSubmit: onSubmit
-        ))
-    }
-}
-
-private struct PassphrasePromptAlertModifier: ViewModifier {
+struct PassphrasePromptAlertModifier: ViewModifier {
     @Binding var isPresented: Bool
     @Binding var passphrase: String
     let message: String

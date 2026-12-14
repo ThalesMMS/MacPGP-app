@@ -5,10 +5,10 @@
 //  Created by auto-claude on 04/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("KeyringService Tests")
@@ -29,7 +29,7 @@ struct KeyringServiceTests {
 
         #expect(!service.isLoading)
         #expect(service.lastError == nil)
-        #expect(service.keys.count >= 0)
+        #expect(service.keys.isEmpty)
     }
 
     @Test("Load keys completes successfully")
@@ -171,7 +171,7 @@ struct KeyringServiceTests {
     func testImportInvalidData() {
         let service = KeyringService()
 
-        let invalidData = "Not a valid PGP key data".data(using: .utf8)!
+        let invalidData = Data("Not a valid PGP key data".utf8)
 
         #expect(throws: Error.self) {
             try service.importKey(from: invalidData)
@@ -179,13 +179,13 @@ struct KeyringServiceTests {
     }
 
     @Test("Export non-existent key throws error")
-    func testExportNonExistentKey() {
+    func testExportNonExistentKey() throws {
         let service = KeyringService()
 
         // Create a key model that doesn't exist in the keyring
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let tempKey = try! keyGen.generate(for: "nonexistent@test.local", passphrase: "pass")
+        let tempKey = try keyGen.generate(for: "nonexistent@test.local", passphrase: "pass")
         let fakeModel = PGPKeyModel(from: tempKey)
 
         #expect(throws: OperationError.self) {
@@ -203,7 +203,7 @@ struct KeyringServiceTests {
         // Generate a test key
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let testKey = try! keyGen.generate(for: "test-add@example.com", passphrase: "test")
+        let testKey = try keyGen.generate(for: "test-add@example.com", passphrase: "test")
 
         // Add the key
         try service.addKey(testKey)
@@ -232,7 +232,7 @@ struct KeyringServiceTests {
         // Add a test key
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let testKey = try! keyGen.generate(for: "test-delete@example.com", passphrase: "test")
+        let testKey = try keyGen.generate(for: "test-delete@example.com", passphrase: "test")
         try service.addKey(testKey)
 
         guard let keyToDelete = service.keys.first(where: { $0.email == "test-delete@example.com" }) else {
@@ -259,14 +259,14 @@ struct KeyringServiceTests {
         // Generate and armor a test key
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let testKey = try! keyGen.generate(for: "test-import@example.com", passphrase: "test")
+        let testKey = try keyGen.generate(for: "test-import@example.com", passphrase: "test")
         let keyData = try testKey.export()
         let armoredKey = try Armor.armored(keyData, as: .publicKey)
 
         // Import the key
         let imported = try service.importKey(fromArmored: armoredKey)
 
-        #expect(imported.count > 0)
+        #expect(!imported.isEmpty)
         #expect(service.keys.count == initialCount + imported.count)
 
         // Cleanup
@@ -282,7 +282,7 @@ struct KeyringServiceTests {
         // Add a test key
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let testKey = try! keyGen.generate(for: "test-export@example.com", passphrase: "test")
+        let testKey = try keyGen.generate(for: "test-export@example.com", passphrase: "test")
         try service.addKey(testKey)
 
         guard let keyToExport = service.keys.first(where: { $0.email == "test-export@example.com" }) else {
@@ -310,13 +310,13 @@ struct KeyringServiceTests {
         // Add a test key
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let testKey = try! keyGen.generate(for: "test-search@example.com", passphrase: "test")
+        let testKey = try keyGen.generate(for: "test-search@example.com", passphrase: "test")
         try service.addKey(testKey)
 
         // Search for the key
         let results = service.search("test-search")
 
-        #expect(results.count > 0)
+        #expect(!results.isEmpty)
         #expect(results.contains { $0.email == "test-search@example.com" })
 
         // Cleanup
@@ -333,7 +333,7 @@ struct KeyringServiceTests {
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-inplace@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-inplace@test.local", passphrase: "pass")
         try service.addKey(rawKey)
 
         guard let addedKey = service.keys.first(where: { $0.email == "trust-inplace@test.local" }) else {
@@ -357,7 +357,7 @@ struct KeyringServiceTests {
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-level-set@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-level-set@test.local", passphrase: "pass")
         try service.addKey(rawKey)
 
         guard let addedKey = service.keys.first(where: { $0.email == "trust-level-set@test.local" }) else {
@@ -381,7 +381,7 @@ struct KeyringServiceTests {
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-count-preserve@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-count-preserve@test.local", passphrase: "pass")
         try service.addKey(rawKey)
 
         guard let addedKey = service.keys.first(where: { $0.email == "trust-count-preserve@test.local" }) else {
@@ -402,12 +402,12 @@ struct KeyringServiceTests {
 
         let keyGen1 = KeyGenerator()
         keyGen1.keyBitsLength = 2048
-        let rawKey1 = try! keyGen1.generate(for: "trust-target-1@test.local", passphrase: "pass")
+        let rawKey1 = try keyGen1.generate(for: "trust-target-1@test.local", passphrase: "pass")
         try service.addKey(rawKey1)
 
         let keyGen2 = KeyGenerator()
         keyGen2.keyBitsLength = 2048
-        let rawKey2 = try! keyGen2.generate(for: "trust-target-2@test.local", passphrase: "pass")
+        let rawKey2 = try keyGen2.generate(for: "trust-target-2@test.local", passphrase: "pass")
         try service.addKey(rawKey2)
 
         guard let key1 = service.keys.first(where: { $0.email == "trust-target-1@test.local" }),
@@ -417,8 +417,8 @@ struct KeyringServiceTests {
         }
 
         defer {
-            if let k = service.keys.first(where: { $0.email == "trust-target-1@test.local" }) { try? service.deleteKey(k) }
-            if let k = service.keys.first(where: { $0.email == "trust-target-2@test.local" }) { try? service.deleteKey(k) }
+            if let storedKey = service.keys.first(where: { $0.email == "trust-target-1@test.local" }) { try? service.deleteKey(storedKey) }
+            if let storedKey = service.keys.first(where: { $0.email == "trust-target-2@test.local" }) { try? service.deleteKey(storedKey) }
         }
 
         try service.updateTrustLevel(key1, trustLevel: .full)
@@ -438,7 +438,7 @@ struct KeyringServiceTests {
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-clear@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-clear@test.local", passphrase: "pass")
         try service.addKey(rawKey)
 
         guard let addedKey = service.keys.first(where: { $0.email == "trust-clear@test.local" }) else {
@@ -465,7 +465,7 @@ struct KeyringServiceTests {
 
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: "trust-clear-count@test.local", passphrase: "pass")
+        let rawKey = try keyGen.generate(for: "trust-clear-count@test.local", passphrase: "pass")
         try service.addKey(rawKey)
 
         guard let addedKey = service.keys.first(where: { $0.email == "trust-clear-count@test.local" }) else {
@@ -488,12 +488,12 @@ struct KeyringServiceTests {
 
         let keyGen1 = KeyGenerator()
         keyGen1.keyBitsLength = 2048
-        let rawKey1 = try! keyGen1.generate(for: "trust-clear-t1@test.local", passphrase: "pass")
+        let rawKey1 = try keyGen1.generate(for: "trust-clear-t1@test.local", passphrase: "pass")
         try service.addKey(rawKey1)
 
         let keyGen2 = KeyGenerator()
         keyGen2.keyBitsLength = 2048
-        let rawKey2 = try! keyGen2.generate(for: "trust-clear-t2@test.local", passphrase: "pass")
+        let rawKey2 = try keyGen2.generate(for: "trust-clear-t2@test.local", passphrase: "pass")
         try service.addKey(rawKey2)
 
         guard let key1 = service.keys.first(where: { $0.email == "trust-clear-t1@test.local" }),
@@ -503,8 +503,8 @@ struct KeyringServiceTests {
         }
 
         defer {
-            if let k = service.keys.first(where: { $0.email == "trust-clear-t1@test.local" }) { try? service.deleteKey(k) }
-            if let k = service.keys.first(where: { $0.email == "trust-clear-t2@test.local" }) { try? service.deleteKey(k) }
+            if let storedKey = service.keys.first(where: { $0.email == "trust-clear-t1@test.local" }) { try? service.deleteKey(storedKey) }
+            if let storedKey = service.keys.first(where: { $0.email == "trust-clear-t2@test.local" }) { try? service.deleteKey(storedKey) }
         }
 
         try service.updateTrustLevel(key1, trustLevel: .full)

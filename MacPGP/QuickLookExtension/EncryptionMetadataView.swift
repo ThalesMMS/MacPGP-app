@@ -1,5 +1,5 @@
-import SwiftUI
 import RNPKit
+import SwiftUI
 
 /// Quick Look preview for an encrypted OpenPGP file.
 ///

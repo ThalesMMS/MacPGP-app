@@ -10,7 +10,7 @@ struct RecipientRow: View {
     let email: String?
     let shortKeyID: String
     let isSelected: Bool
-    var trustBadge: TrustBadge? = nil
+    var trustBadge: TrustBadge?
     var showsTrustWarning = false
     let action: () -> Void
 

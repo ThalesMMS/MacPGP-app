@@ -399,7 +399,10 @@ struct RestoreWizardView: View {
             if let backup = viewModel.validatedBackup {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
-                        Label(String.localizedStringWithFormat(NSLocalizedString("restore.import_key_count", comment: ""), backup.keyCount), systemImage: "key.fill")
+                        Label(String.localizedStringWithFormat(
+                            NSLocalizedString("restore.import_key_count", comment: ""),
+                            backup.keyCount
+                        ), systemImage: "key.fill")
                         Label("restore.adds_keys_to_your_keyring", systemImage: "plus.circle.fill")
 
                         if backup.isEncrypted {
@@ -485,7 +488,10 @@ struct RestoreWizardView: View {
             if let backup = viewModel.validatedBackup {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label(String.localizedStringWithFormat(NSLocalizedString("restore.imported_count", comment: ""), backup.keyCount), systemImage: "key.fill")
+                        Label(String.localizedStringWithFormat(
+                            NSLocalizedString("restore.imported_count", comment: ""),
+                            backup.keyCount
+                        ), systemImage: "key.fill")
                         Label("restore.keys_are_now_available_in_your_keyring", systemImage: "checkmark.shield.fill")
                     }
                     .font(.callout)

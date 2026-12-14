@@ -1,7 +1,7 @@
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @Suite("KeyringPersistence Tests")
 struct KeyringPersistenceTests {
@@ -9,7 +9,7 @@ struct KeyringPersistenceTests {
     func savingSecretKeyWritesOnlyPublicMaterialToPubring() throws {
         let directory = makeTestDirectory()
         let persistence = KeyringPersistence(directoryOverride: directory)
-        let secretKey = makeSecretKey()
+        let secretKey = try makeSecretKey()
 
         defer { try? FileManager.default.removeItem(at: directory) }
 
@@ -30,8 +30,8 @@ struct KeyringPersistenceTests {
     func failedReplacementKeepsExistingKeyringFilesIntact() throws {
         let directory = makeTestDirectory()
         let persistence = KeyringPersistence(directoryOverride: directory)
-        let originalKey = makeSecretKey()
-        let replacementKey = makeSecretKey()
+        let originalKey = try makeSecretKey()
+        let replacementKey = try makeSecretKey()
 
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
@@ -62,7 +62,7 @@ struct KeyringPersistenceTests {
     func failedRestoreKeepsExistingKeyringFilesIntact() throws {
         let directory = makeTestDirectory()
         let persistence = KeyringPersistence(directoryOverride: directory)
-        let originalKey = makeSecretKey()
+        let originalKey = try makeSecretKey()
         let missingBackup = directory.deletingLastPathComponent()
             .appendingPathComponent("missing-backup-\(UUID().uuidString)", isDirectory: true)
 
@@ -92,8 +92,8 @@ struct KeyringPersistenceTests {
         let backupDirectory = rootDirectory.appendingPathComponent("Backup", isDirectory: true)
         let livePersistence = KeyringPersistence(directoryOverride: liveDirectory)
         let backupPersistence = KeyringPersistence(directoryOverride: backupDirectory)
-        let originalKey = makeSecretKey()
-        let replacementKey = makeSecretKey()
+        let originalKey = try makeSecretKey()
+        let replacementKey = try makeSecretKey()
 
         defer { try? FileManager.default.removeItem(at: rootDirectory) }
 
@@ -113,12 +113,12 @@ struct KeyringPersistenceTests {
             .appendingPathComponent("MacPGP-KeyringPersistenceTests-\(UUID().uuidString)", isDirectory: true)
     }
 
-    private func makeSecretKey() -> Key {
+    private func makeSecretKey() throws -> Key {
         let generator = KeyGenerator()
         generator.keyAlgorithm = .RSA
         generator.keyBitsLength = 2048
 
-        return try! generator.generate(
+        return try generator.generate(
             for: "keyring-persistence-\(UUID().uuidString)@example.com",
             passphrase: "TestPassword123!"
         )

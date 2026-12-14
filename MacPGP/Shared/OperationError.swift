@@ -36,68 +36,116 @@ nonisolated enum OperationError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .keyNotFound(let keyID):
-            return String(format: NSLocalizedString("error.key_not_found.description", comment: "Error description when a PGP key is not found in the keyring"), keyID)
+            return String(format: NSLocalizedString(
+                "error.key_not_found.description",
+                comment: "Error description when a PGP key is not found in the keyring"
+            ), keyID)
         case .invalidPassphrase:
             return NSLocalizedString("error.invalid_passphrase.description", comment: "Error description when an incorrect passphrase is entered")
         case .passphraseRequired:
-            return NSLocalizedString("error.passphrase_required.description", comment: "Error description when a passphrase is required to unlock a private key")
+            return NSLocalizedString(
+                "error.passphrase_required.description",
+                comment: "Error description when a passphrase is required to unlock a private key"
+            )
         case .encryptionFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.encryption_failed.description_with_details", comment: "Error description when encryption fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.encryption_failed.description_with_details",
+                    comment: "Error description when encryption fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.encryption_failed.description", comment: "Error description when encryption fails without specific details")
             }
         case .decryptionFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.decryption_failed.description_with_details", comment: "Error description when decryption fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.decryption_failed.description_with_details",
+                    comment: "Error description when decryption fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.decryption_failed.description", comment: "Error description when decryption fails without specific details")
             }
         case .integrityProtectionMissing:
-            return NSLocalizedString("error.integrity_protection_missing.description", comment: "Error description when an encrypted message has no integrity protection")
+            return NSLocalizedString(
+                "error.integrity_protection_missing.description",
+                comment: "Error description when an encrypted message has no integrity protection"
+            )
         case .signingFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.signing_failed.description_with_details", comment: "Error description when signing fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.signing_failed.description_with_details",
+                    comment: "Error description when signing fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.signing_failed.description", comment: "Error description when signing fails without specific details")
             }
         case .verificationFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.verification_failed.description_with_details", comment: "Error description when signature verification fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.verification_failed.description_with_details",
+                    comment: "Error description when signature verification fails with underlying error details"
+                ), error.localizedDescription)
             } else {
-                return NSLocalizedString("error.verification_failed.description", comment: "Error description when signature verification fails without specific details")
+                return NSLocalizedString(
+                    "error.verification_failed.description",
+                    comment: "Error description when signature verification fails without specific details"
+                )
             }
         case .keyGenerationFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.key_generation_failed.description_with_details", comment: "Error description when key generation fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.key_generation_failed.description_with_details",
+                    comment: "Error description when key generation fails with underlying error details"
+                ), error.localizedDescription)
             } else {
-                return NSLocalizedString("error.key_generation_failed.description", comment: "Error description when key generation fails without specific details")
+                return NSLocalizedString(
+                    "error.key_generation_failed.description",
+                    comment: "Error description when key generation fails without specific details"
+                )
             }
         case .keyImportFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.key_import_failed.description_with_details", comment: "Error description when key import fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.key_import_failed.description_with_details",
+                    comment: "Error description when key import fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.key_import_failed.description", comment: "Error description when key import fails without specific details")
             }
         case .keyExportFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.key_export_failed.description_with_details", comment: "Error description when key export fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.key_export_failed.description_with_details",
+                    comment: "Error description when key export fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.key_export_failed.description", comment: "Error description when key export fails without specific details")
             }
         case .keychainError(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.keychain_error.description_with_details", comment: "Error description when Keychain access fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.keychain_error.description_with_details",
+                    comment: "Error description when Keychain access fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.keychain_error.description", comment: "Error description when Keychain access fails without specific details")
             }
         case .keychainEntitlementMissing:
-            return NSLocalizedString("error.keychain_entitlement_missing.description", comment: "Error description when the Data Protection Keychain entitlement is missing and the passphrase was not saved")
+            return NSLocalizedString(
+                "error.keychain_entitlement_missing.description",
+                comment: "Error description when the Data Protection Keychain entitlement is missing and the passphrase was not saved"
+            )
         case .persistenceError(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.persistence_error.description_with_details", comment: "Error description when data persistence fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.persistence_error.description_with_details",
+                    comment: "Error description when data persistence fails with underlying error details"
+                ), error.localizedDescription)
             } else {
-                return NSLocalizedString("error.persistence_error.description", comment: "Error description when data persistence fails without specific details")
+                return NSLocalizedString(
+                    "error.persistence_error.description",
+                    comment: "Error description when data persistence fails without specific details"
+                )
             }
         case .invalidKeyData:
             return NSLocalizedString("error.invalid_key_data.description", comment: "Error description when key data is invalid or corrupted")
@@ -112,19 +160,31 @@ nonisolated enum OperationError: LocalizedError {
         case .recipientKeyMissing:
             return NSLocalizedString("error.recipient_key_missing.description", comment: "Error description when recipient's public key is missing")
         case .recipientKeyUntrusted(let keyID):
-            return String(format: NSLocalizedString("error.recipient_key_untrusted.description", comment: "Error description when recipient key is marked as never trusted"), keyID)
+            return String(format: NSLocalizedString(
+                "error.recipient_key_untrusted.description",
+                comment: "Error description when recipient key is marked as never trusted"
+            ), keyID)
         case .signerKeyMissing:
             return NSLocalizedString("error.signer_key_missing.description", comment: "Error description when signer's private key is missing")
         case .fileAccessError(let path):
-            return String(format: NSLocalizedString("error.file_access_error.description", comment: "Error description when unable to access a file at a specific path"), path)
+            return String(format: NSLocalizedString(
+                "error.file_access_error.description",
+                comment: "Error description when unable to access a file at a specific path"
+            ), path)
         case .securityScopedAccessDenied(let path):
-            return String(format: NSLocalizedString("error.security_scoped_access_denied.description", comment: "Error description when sandbox file access permission is no longer available"), path)
+            return String(format: NSLocalizedString(
+                "error.security_scoped_access_denied.description",
+                comment: "Error description when sandbox file access permission is no longer available"
+            ), path)
         case .fileNotFound(let path):
             return String(format: NSLocalizedString("error.file_not_found.description", comment: "Error description when a file is missing"), path)
         case .permissionDenied(let path):
             return String(format: NSLocalizedString("error.permission_denied.description", comment: "Error description when file permission is denied"), path)
         case .readOnlyVolume(let path):
-            return String(format: NSLocalizedString("error.read_only_volume.description", comment: "Error description when writing to a read-only volume"), path)
+            return String(format: NSLocalizedString(
+                "error.read_only_volume.description",
+                comment: "Error description when writing to a read-only volume"
+            ), path)
         case .diskFull(let path):
             return String(format: NSLocalizedString("error.disk_full.description", comment: "Error description when the destination disk is full"), path)
         case .nameTooLong(let path):
@@ -147,7 +207,10 @@ nonisolated enum OperationError: LocalizedError {
         case .decryptionFailed:
             return NSLocalizedString("error.decryption_failed.recovery", comment: "Recovery suggestion when decryption fails")
         case .integrityProtectionMissing:
-            return NSLocalizedString("error.integrity_protection_missing.recovery", comment: "Recovery suggestion when an encrypted message has no integrity protection")
+            return NSLocalizedString(
+                "error.integrity_protection_missing.recovery",
+                comment: "Recovery suggestion when an encrypted message has no integrity protection"
+            )
         case .signingFailed:
             return NSLocalizedString("error.signing_failed.recovery", comment: "Recovery suggestion when signing fails")
         case .verificationFailed:
@@ -161,7 +224,10 @@ nonisolated enum OperationError: LocalizedError {
         case .keychainError:
             return NSLocalizedString("error.keychain_error.recovery", comment: "Recovery suggestion when Keychain access fails")
         case .keychainEntitlementMissing:
-            return NSLocalizedString("error.keychain_entitlement_missing.recovery", comment: "Recovery suggestion when the Data Protection Keychain entitlement is missing")
+            return NSLocalizedString(
+                "error.keychain_entitlement_missing.recovery",
+                comment: "Recovery suggestion when the Data Protection Keychain entitlement is missing"
+            )
         case .persistenceError:
             return NSLocalizedString("error.persistence_error.recovery", comment: "Recovery suggestion when data persistence fails")
         case .invalidKeyData:
@@ -183,7 +249,10 @@ nonisolated enum OperationError: LocalizedError {
         case .fileAccessError:
             return NSLocalizedString("error.file_access_error.recovery", comment: "Recovery suggestion when file access fails")
         case .securityScopedAccessDenied:
-            return NSLocalizedString("error.security_scoped_access_denied.recovery", comment: "Recovery suggestion when sandbox file access permission is no longer available")
+            return NSLocalizedString(
+                "error.security_scoped_access_denied.recovery",
+                comment: "Recovery suggestion when sandbox file access permission is no longer available"
+            )
         case .fileNotFound:
             return NSLocalizedString("error.file_not_found.recovery", comment: "Recovery suggestion when a file is missing")
         case .permissionDenied:
@@ -209,59 +278,95 @@ nonisolated enum OperationError: LocalizedError {
             return NSLocalizedString("error.passphrase_required.reason", comment: "Failure reason when a passphrase is required")
         case .encryptionFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.encryption_failed.reason_with_details", comment: "Failure reason when encryption fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.encryption_failed.reason_with_details",
+                    comment: "Failure reason when encryption fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.encryption_failed.reason", comment: "Failure reason when encryption fails without specific details")
             }
         case .decryptionFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.decryption_failed.reason_with_details", comment: "Failure reason when decryption fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.decryption_failed.reason_with_details",
+                    comment: "Failure reason when decryption fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.decryption_failed.reason", comment: "Failure reason when decryption fails without specific details")
             }
         case .integrityProtectionMissing:
-            return NSLocalizedString("error.integrity_protection_missing.reason", comment: "Failure reason when an encrypted message has no integrity protection")
+            return NSLocalizedString(
+                "error.integrity_protection_missing.reason",
+                comment: "Failure reason when an encrypted message has no integrity protection"
+            )
         case .signingFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.signing_failed.reason_with_details", comment: "Failure reason when signing fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.signing_failed.reason_with_details",
+                    comment: "Failure reason when signing fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.signing_failed.reason", comment: "Failure reason when signing fails without specific details")
             }
         case .verificationFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.verification_failed.reason_with_details", comment: "Failure reason when signature verification fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.verification_failed.reason_with_details",
+                    comment: "Failure reason when signature verification fails with underlying error details"
+                ), error.localizedDescription)
             } else {
-                return NSLocalizedString("error.verification_failed.reason", comment: "Failure reason when signature verification fails without specific details")
+                return NSLocalizedString(
+                    "error.verification_failed.reason",
+                    comment: "Failure reason when signature verification fails without specific details"
+                )
             }
         case .keyGenerationFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.key_generation_failed.reason_with_details", comment: "Failure reason when key generation fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.key_generation_failed.reason_with_details",
+                    comment: "Failure reason when key generation fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.key_generation_failed.reason", comment: "Failure reason when key generation fails without specific details")
             }
         case .keyImportFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.key_import_failed.reason_with_details", comment: "Failure reason when key import fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.key_import_failed.reason_with_details",
+                    comment: "Failure reason when key import fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.key_import_failed.reason", comment: "Failure reason when key import fails without specific details")
             }
         case .keyExportFailed(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.key_export_failed.reason_with_details", comment: "Failure reason when key export fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.key_export_failed.reason_with_details",
+                    comment: "Failure reason when key export fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.key_export_failed.reason", comment: "Failure reason when key export fails without specific details")
             }
         case .keychainError(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.keychain_error.reason_with_details", comment: "Failure reason when Keychain access fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.keychain_error.reason_with_details",
+                    comment: "Failure reason when Keychain access fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.keychain_error.reason", comment: "Failure reason when Keychain access fails without specific details")
             }
         case .keychainEntitlementMissing:
-            return NSLocalizedString("error.keychain_entitlement_missing.reason", comment: "Failure reason when the Data Protection Keychain entitlement is missing")
+            return NSLocalizedString(
+                "error.keychain_entitlement_missing.reason",
+                comment: "Failure reason when the Data Protection Keychain entitlement is missing"
+            )
         case .persistenceError(let error):
             if let error = error {
-                return String(format: NSLocalizedString("error.persistence_error.reason_with_details", comment: "Failure reason when data persistence fails with underlying error details"), error.localizedDescription)
+                return String(format: NSLocalizedString(
+                    "error.persistence_error.reason_with_details",
+                    comment: "Failure reason when data persistence fails with underlying error details"
+                ), error.localizedDescription)
             } else {
                 return NSLocalizedString("error.persistence_error.reason", comment: "Failure reason when data persistence fails without specific details")
             }
@@ -284,7 +389,10 @@ nonisolated enum OperationError: LocalizedError {
         case .fileAccessError(let path):
             return String(format: NSLocalizedString("error.file_access_error.reason", comment: "Failure reason when file access fails"), path)
         case .securityScopedAccessDenied(let path):
-            return String(format: NSLocalizedString("error.security_scoped_access_denied.reason", comment: "Failure reason when sandbox file access permission is no longer available"), path)
+            return String(format: NSLocalizedString(
+                "error.security_scoped_access_denied.reason",
+                comment: "Failure reason when sandbox file access permission is no longer available"
+            ), path)
         case .fileNotFound(let path):
             return String(format: NSLocalizedString("error.file_not_found.reason", comment: "Failure reason when a file is missing"), path)
         case .permissionDenied(let path):

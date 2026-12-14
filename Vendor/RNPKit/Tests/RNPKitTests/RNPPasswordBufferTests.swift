@@ -1,5 +1,5 @@
-import Testing
 @testable import RNPKit
+import Testing
 
 @Suite("RNP password buffer")
 struct RNPPasswordBufferTests {
@@ -13,7 +13,7 @@ struct RNPPasswordBufferTests {
         }
 
         #expect(copied)
-        #expect(Array(buffer[0...6]) == [115, 101, 99, 114, 101, 116, 0])
+        #expect(Array(buffer[0 ... 6]) == [115, 101, 99, 114, 101, 116, 0])
         #expect(buffer[7] == sentinel)
     }
 

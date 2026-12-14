@@ -1,7 +1,7 @@
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @MainActor
 @Suite("Encryption Batch Output Tests")
@@ -27,7 +27,7 @@ struct EncryptionBatchOutputTests {
         try existingOutputData.write(to: existingSecondOutput)
 
         let keyring = KeyringService(persistence: KeyringPersistence(directoryOverride: keyringDirectory))
-        let recipient = makeSecretKey(email: "batch-output-\(UUID().uuidString)@example.com")
+        let recipient = try makeSecretKey(email: "batch-output-\(UUID().uuidString)@example.com")
         try keyring.addKey(recipient.rawKey)
 
         let sessionState = SessionStateManager()
@@ -52,14 +52,14 @@ struct EncryptionBatchOutputTests {
         #expect(try Data(contentsOf: existingSecondOutput) == existingOutputData)
     }
 
-    private func makeSecretKey(email: String) -> PGPKeyModel {
+    private func makeSecretKey(email: String) throws -> PGPKeyModel {
         let generator = KeyGenerator()
         generator.keyBitsLength = 2048
-        return PGPKeyModel(from: try! generator.generate(for: email, passphrase: "TestPassword123!"))
+        return PGPKeyModel(from: try generator.generate(for: email, passphrase: "TestPassword123!"))
     }
 
     private func waitForEncryptionToFinish(_ viewModel: EncryptViewModel) async {
-        for _ in 0..<200 {
+        for _ in 0 ..< 200 {
             if !viewModel.isProcessing {
                 return
             }

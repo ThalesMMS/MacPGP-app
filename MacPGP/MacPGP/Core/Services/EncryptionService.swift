@@ -235,5 +235,4 @@ final class EncryptionService {
 
         return (result.decryptedData, result.key)
     }
-
 }

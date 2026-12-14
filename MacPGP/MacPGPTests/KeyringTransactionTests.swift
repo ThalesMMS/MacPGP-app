@@ -9,10 +9,10 @@
 //  atomic generation with staging recovery and surfaced metadata corruption.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 // MARK: - Failure-injecting persistence fake
 
@@ -104,11 +104,11 @@ private final class FaultyPassphraseDeleter: KeyPassphraseDeleting {
     }
 }
 
-private func makeKey() -> Key {
+private func makeKey() throws -> Key {
     let generator = KeyGenerator()
     generator.keyAlgorithm = .RSA
     generator.keyBitsLength = 2048
-    return try! generator.generate(
+    return try generator.generate(
         for: "keyring-txn-\(UUID().uuidString)@example.com",
         passphrase: "TestPassword123!"
     )
@@ -125,7 +125,7 @@ struct KeyringTransactionMemoryTests {
         #expect(service.keys.isEmpty)
 
         persistence.failSave = true
-        let key = makeKey()
+        let key = try makeKey()
         #expect(throws: Error.self) { try service.addKey(key) }
 
         // Memory unchanged; nothing was published.
@@ -138,7 +138,7 @@ struct KeyringTransactionMemoryTests {
         let persistence = FaultyKeyringPersistence()
         let service = KeyringService(persistence: persistence, autoSave: { true })
 
-        let key = makeKey()
+        let key = try makeKey()
         try service.addKey(key)
 
         #expect(service.keys.contains { $0.fingerprint == key.fingerprint })
@@ -148,7 +148,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("deleteKey: a persistence failure keeps the key and does not strip metadata")
     func testDeleteKeyRollbackKeepsKeyAndMetadata() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let service = KeyringService(persistence: persistence, autoSave: { true })
         guard let model = service.keys.first(where: { $0.fingerprint == existing.fingerprint }) else {
@@ -168,7 +168,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("deleteKey: auxiliary cleanup failures are surfaced after the key is deleted")
     func testDeleteKeySurfacesAuxiliaryCleanupFailures() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         persistence.failRemoveVerification = true
         persistence.failRemoveTrust = true
@@ -194,7 +194,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("deleted key cleanup can be retried without restoring the key")
     func testDeletedKeyCleanupCanBeRetried() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
         let service = KeyringService(
@@ -216,7 +216,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("KeyringViewModel presents cleanup warnings with a retry path")
     func testKeyringViewModelPresentsCleanupWarningWithRetryPath() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
         let service = KeyringService(
@@ -245,7 +245,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("KeyringViewModel clears cleanup retry state before generic errors")
     func testKeyringViewModelClearsCleanupRetryStateBeforeGenericErrors() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
         let service = KeyringService(
@@ -270,7 +270,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("KeyringViewModel clears cleanup title before generic success alerts")
     func testKeyringViewModelClearsCleanupTitleBeforeGenericSuccessAlerts() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let passphraseDeleter = FaultyPassphraseDeleter(error: KeyringCleanupTestError.passphrase)
         let service = KeyringService(
@@ -296,7 +296,7 @@ struct KeyringTransactionMemoryTests {
     @Test("import is all-or-nothing: a persistence failure adds none of the keys")
     func testImportIsAtomic() throws {
         let persistence = FaultyKeyringPersistence()
-        persistence.importStash = [makeKey(), makeKey()]
+        persistence.importStash = [try makeKey(), try makeKey()]
         let service = KeyringService(persistence: persistence, autoSave: { true })
 
         persistence.failSave = true
@@ -309,7 +309,7 @@ struct KeyringTransactionMemoryTests {
     @Test("import success adds every key in one commit")
     func testImportSuccessAtomic() throws {
         let persistence = FaultyKeyringPersistence()
-        let keys = [makeKey(), makeKey()]
+        let keys = [try makeKey(), try makeKey()]
         persistence.importStash = keys
         let service = KeyringService(persistence: persistence, autoSave: { true })
 
@@ -324,14 +324,14 @@ struct KeyringTransactionMemoryTests {
 
     @Test("load failure: mutations are refused so the on-disk keyring is never overwritten (#168)")
     func testLoadFailureBlocksMutations() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing], failLoad: true)
         let service = KeyringService(persistence: persistence, autoSave: { true })
 
         #expect(service.loadError != nil)
         #expect(service.keys.isEmpty)
 
-        let key = makeKey()
+        let key = try makeKey()
         persistence.importStash = [key]
         #expect(throws: Error.self) { try service.addKey(key) }
         #expect(throws: Error.self) { try service.importKey(from: Data([0x01])) }
@@ -357,7 +357,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("load failure: a successful reload clears the block (#168)")
     func testReloadAfterLoadFailureUnblocksMutations() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing], failLoad: true)
         let service = KeyringService(persistence: persistence, autoSave: { true })
         #expect(service.loadError != nil)
@@ -366,7 +366,7 @@ struct KeyringTransactionMemoryTests {
         service.loadKeys()
         #expect(service.loadError == nil)
 
-        let key = makeKey()
+        let key = try makeKey()
         try service.addKey(key)
         #expect(Set(persistence.storedKeys.map(\.fingerprint)) == [existing.fingerprint, key.fingerprint])
     }
@@ -386,7 +386,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("importing an updated public copy merges the revocation and keeps the secret key (#169)")
     func testImportMergesRevocationIntoExistingSecretKey() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let service = KeyringService(persistence: persistence, autoSave: { true })
         #expect(service.keys.first?.isRevoked == false)
@@ -405,7 +405,7 @@ struct KeyringTransactionMemoryTests {
             .appendingPathComponent("MacPGP-MergeRoundTrip-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let existing = makeKey()
+        let existing = try makeKey()
         let service = KeyringService(persistence: KeyringPersistence(directoryOverride: directory), autoSave: { true })
         try service.addKey(existing)
         try service.addKey(try revokedPublicCopy(of: existing))
@@ -418,12 +418,12 @@ struct KeyringTransactionMemoryTests {
 
     @Test("applyRefreshedKey only touches the requested key and reports a change (#169)")
     func testApplyRefreshedKeyIgnoresOtherKeys() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let service = KeyringService(persistence: persistence, autoSave: { true })
         let model = try #require(service.keys.first)
 
-        let injected = makeKey()
+        let injected = try makeKey()
         persistence.importStash = [Key(secretKey: nil, publicKey: injected.publicKey), try revokedPublicCopy(of: existing)]
 
         let changed = try service.applyRefreshedKey(model, from: Data([0x01]))
@@ -435,7 +435,7 @@ struct KeyringTransactionMemoryTests {
 
     @Test("applyRefreshedKey reports no change and does not save when nothing is new (#169)")
     func testApplyRefreshedKeyNoChange() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let service = KeyringService(persistence: persistence, autoSave: { true })
         let model = try #require(service.keys.first)
@@ -450,12 +450,12 @@ struct KeyringTransactionMemoryTests {
 
     @Test("applyRefreshedKey rejects data that does not contain the requested key (#169)")
     func testApplyRefreshedKeyRequiresMatchingKey() throws {
-        let existing = makeKey()
+        let existing = try makeKey()
         let persistence = FaultyKeyringPersistence(keys: [existing])
         let service = KeyringService(persistence: persistence, autoSave: { true })
         let model = try #require(service.keys.first)
 
-        persistence.importStash = [makeKey()]
+        persistence.importStash = [try makeKey()]
 
         #expect(throws: Error.self) { try service.applyRefreshedKey(model, from: Data([0x01])) }
         #expect(service.keys.map(\.fingerprint) == [existing.fingerprint])
@@ -492,8 +492,8 @@ struct KeyringTransactionPersistenceTests {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let persistence = KeyringPersistence(directoryOverride: dir)
-        let first = makeKey()
-        let second = makeKey()
+        let first = try makeKey()
+        let second = try makeKey()
         try persistence.saveKeys([first, second])
 
         // Cut the tail of the second key out of secring.gpg.
@@ -517,7 +517,7 @@ struct KeyringTransactionPersistenceTests {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let persistence = KeyringPersistence(directoryOverride: dir)
-        let key = makeKey()
+        let key = try makeKey()
 
         // Simulate the pre-#144 flat layout: keyrings directly under the dir.
         try PublicKeyExport.export(key).write(to: persistence.legacyPublicKeyringPath)

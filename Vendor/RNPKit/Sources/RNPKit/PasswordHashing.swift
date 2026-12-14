@@ -17,7 +17,7 @@ public enum PasswordHashing {
         memoryKiB: Int,
         iterations: Int,
         parallelism: Int,
-        outputLength: Int
+        outputLength: Int = 32
     ) throws -> Data {
         // botan_pwdhash calls strlen() on the passphrase when its length is 0.
         guard !passphrase.isEmpty, !salt.isEmpty, outputLength > 0,
@@ -46,7 +46,7 @@ public enum PasswordHashing {
         }
 
         guard status == 0 else {
-            output.resetBytes(in: 0..<output.count)
+            output.resetBytes(in: 0 ..< output.count)
             throw Failure.derivationFailed(code: status)
         }
         return output

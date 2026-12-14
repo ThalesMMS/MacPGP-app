@@ -1,6 +1,6 @@
 import Foundation
-import Testing
 @testable import MacPGP
+import Testing
 
 @Suite("Finder Sync error queue")
 struct FinderSyncErrorQueueTests {
@@ -8,7 +8,7 @@ struct FinderSyncErrorQueueTests {
     func concurrentEnqueuesRetainAllErrors() throws {
         let context = try makeQueueContext()
         defer { context.cleanup() }
-        let entries = (0..<20).map { index in
+        let entries = (0 ..< 20).map { index in
             FinderSyncErrorQueue.Entry(
                 id: "error-\(index)",
                 title: "Title \(index)",
@@ -34,7 +34,7 @@ struct FinderSyncErrorQueueTests {
         let context = try makeQueueContext()
         defer { context.cleanup() }
 
-        for index in 0..<25 {
+        for index in 0 ..< 25 {
             FinderSyncErrorQueue.enqueue(
                 FinderSyncErrorQueue.Entry(
                     id: "error-\(index)",
@@ -49,7 +49,7 @@ struct FinderSyncErrorQueueTests {
 
         let drained = try #require(FinderSyncErrorQueue.drain(defaults: context.defaults, lockFileURL: context.lockFileURL))
 
-        #expect(drained.map(\.id) == (5..<25).map { "error-\($0)" })
+        #expect(drained.map(\.id) == (5 ..< 25).map { "error-\($0)" })
     }
 
     @Test("enqueue aborts when cross-process lock cannot be opened")

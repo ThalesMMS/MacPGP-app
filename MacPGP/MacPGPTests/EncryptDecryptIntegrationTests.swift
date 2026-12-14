@@ -5,10 +5,10 @@
 //  Created by auto-claude on 04/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("Encrypt/Decrypt Integration Tests")
@@ -16,24 +16,36 @@ struct EncryptDecryptIntegrationTests {
 
     // MARK: - Test Helpers
 
-    func createTestKeyPair(email: String, passphrase: String) -> PGPKeyModel {
+    func createTestKeyPair(email: String, passphrase: String) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: email, passphrase: passphrase)
+        let key = try keyGen.generate(for: email, passphrase: passphrase)
         return PGPKeyModel(from: key)
     }
 
-    func setupIntegrationEnvironment() -> (keyring: KeyringService, encryption: EncryptionService, alice: PGPKeyModel, bob: PGPKeyModel) {
+    private struct Environment {
+        let keyring: KeyringService
+        let encryption: EncryptionService
+        let alice: PGPKeyModel
+        let bob: PGPKeyModel
+    }
+
+    private func setupIntegrationEnvironment() throws -> Environment {
         let keyring = KeyringService()
         let encryption = EncryptionService(keyringService: keyring)
 
-        let alice = createTestKeyPair(email: "alice@test.local", passphrase: "alice-secret-pass")
-        let bob = createTestKeyPair(email: "bob@test.local", passphrase: "bob-secret-pass")
+        let alice = try createTestKeyPair(email: "alice@test.local", passphrase: "alice-secret-pass")
+        let bob = try createTestKeyPair(email: "bob@test.local", passphrase: "bob-secret-pass")
 
         try? keyring.addKey(alice.rawKey)
         try? keyring.addKey(bob.rawKey)
 
-        return (keyring, encryption, alice, bob)
+        return Environment(
+            keyring: keyring,
+            encryption: encryption,
+            alice: alice,
+            bob: bob
+        )
     }
 
     func cleanupKeys(keyring: KeyringService, keys: [PGPKeyModel]) {
@@ -46,15 +58,15 @@ struct EncryptDecryptIntegrationTests {
 
     @Test("Alice encrypts message for Bob, Bob decrypts successfully")
     func testBasicMessageRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Hello Bob, this is a secret message from Alice!"
 
         // Alice encrypts message for Bob
-        let encryptedMessage = try encryption.encrypt(
+        let encryptedMessage = try env.encryption.encrypt(
             message: originalMessage,
-            for: [bob],
+            for: [env.bob],
             armored: true
         )
 
@@ -64,9 +76,9 @@ struct EncryptDecryptIntegrationTests {
         #expect(encryptedMessage != originalMessage)
 
         // Bob decrypts the message
-        let decryptedMessage = try encryption.decrypt(
+        let decryptedMessage = try env.encryption.decrypt(
             message: encryptedMessage,
-            using: bob,
+            using: env.bob,
             passphrase: "bob-secret-pass"
         )
 
@@ -75,34 +87,34 @@ struct EncryptDecryptIntegrationTests {
 
     @Test("Round-trip with special characters and emoji")
     func testMessageRoundTripWithUnicode() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Test with emoji 🔐🚀💻 and special chars: !@#$%^&*()"
 
-        let encrypted = try encryption.encrypt(message: originalMessage, for: [bob])
-        let decrypted = try encryption.decrypt(message: encrypted, using: bob, passphrase: "bob-secret-pass")
+        let encrypted = try env.encryption.encrypt(message: originalMessage, for: [env.bob])
+        let decrypted = try env.encryption.decrypt(message: encrypted, using: env.bob, passphrase: "bob-secret-pass")
 
         #expect(decrypted == originalMessage)
     }
 
     @Test("Round-trip with long message")
     func testLongMessageRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = String(repeating: "This is a very long message that should still encrypt and decrypt correctly. ", count: 100)
 
-        let encrypted = try encryption.encrypt(message: originalMessage, for: [bob])
-        let decrypted = try encryption.decrypt(message: encrypted, using: bob, passphrase: "bob-secret-pass")
+        let encrypted = try env.encryption.encrypt(message: originalMessage, for: [env.bob])
+        let decrypted = try env.encryption.decrypt(message: encrypted, using: env.bob, passphrase: "bob-secret-pass")
 
         #expect(decrypted == originalMessage)
     }
 
     @Test("Round-trip with multiline message")
     func testMultilineMessageRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = """
         First line of the message.
@@ -112,8 +124,8 @@ struct EncryptDecryptIntegrationTests {
         Fifth line after an empty line.
         """
 
-        let encrypted = try encryption.encrypt(message: originalMessage, for: [bob])
-        let decrypted = try encryption.decrypt(message: encrypted, using: bob, passphrase: "bob-secret-pass")
+        let encrypted = try env.encryption.encrypt(message: originalMessage, for: [env.bob])
+        let decrypted = try env.encryption.decrypt(message: encrypted, using: env.bob, passphrase: "bob-secret-pass")
 
         #expect(decrypted == originalMessage)
     }
@@ -122,21 +134,21 @@ struct EncryptDecryptIntegrationTests {
 
     @Test("Binary data round-trip")
     func testDataRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalData = Data([0x00, 0x01, 0x02, 0xFF, 0xFE, 0xFD, 0x7F, 0x80])
 
-        let encrypted = try encryption.encrypt(data: originalData, for: [bob], armored: false)
-        let decrypted = try encryption.decrypt(data: encrypted, using: bob, passphrase: "bob-secret-pass")
+        let encrypted = try env.encryption.encrypt(data: originalData, for: [env.bob], armored: false)
+        let decrypted = try env.encryption.decrypt(data: encrypted, using: env.bob, passphrase: "bob-secret-pass")
 
         #expect(decrypted == originalData)
     }
 
     @Test("Large binary data round-trip")
     func testLargeDataRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         // Create 1MB of random data
         var originalData = Data(count: 1024 * 1024)
@@ -146,8 +158,8 @@ struct EncryptDecryptIntegrationTests {
             }
         }
 
-        let encrypted = try encryption.encrypt(data: originalData, for: [bob], armored: false)
-        let decrypted = try encryption.decrypt(data: encrypted, using: bob, passphrase: "bob-secret-pass")
+        let encrypted = try env.encryption.encrypt(data: originalData, for: [env.bob], armored: false)
+        let decrypted = try env.encryption.decrypt(data: encrypted, using: env.bob, passphrase: "bob-secret-pass")
 
         #expect(decrypted == originalData)
     }
@@ -156,8 +168,8 @@ struct EncryptDecryptIntegrationTests {
 
     @Test("File encryption and decryption round-trip")
     func testFileRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("integration-test-\(UUID().uuidString).txt")
@@ -169,7 +181,7 @@ struct EncryptDecryptIntegrationTests {
         }
 
         // Encrypt file
-        let encryptedFile = try encryption.encrypt(file: originalFile, for: [bob], armored: true)
+        let encryptedFile = try env.encryption.encrypt(file: originalFile, for: [env.bob], armored: true)
         defer {
             try? FileManager.default.removeItem(at: encryptedFile)
         }
@@ -180,9 +192,9 @@ struct EncryptDecryptIntegrationTests {
         try FileManager.default.removeItem(at: originalFile)
 
         // Decrypt file
-        let decryptedFile = try encryption.decrypt(
+        let decryptedFile = try env.encryption.decrypt(
             file: encryptedFile,
-            using: bob,
+            using: env.bob,
             passphrase: "bob-secret-pass"
         )
         defer {
@@ -197,8 +209,8 @@ struct EncryptDecryptIntegrationTests {
 
     @Test("Binary file round-trip")
     func testBinaryFileRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("binary-test-\(UUID().uuidString).bin")
@@ -216,7 +228,7 @@ struct EncryptDecryptIntegrationTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let encryptedFile = try encryption.encrypt(file: originalFile, for: [bob], armored: false)
+        let encryptedFile = try env.encryption.encrypt(file: originalFile, for: [env.bob], armored: false)
         defer {
             try? FileManager.default.removeItem(at: encryptedFile)
         }
@@ -225,9 +237,9 @@ struct EncryptDecryptIntegrationTests {
 
         try FileManager.default.removeItem(at: originalFile)
 
-        let decryptedFile = try encryption.decrypt(
+        let decryptedFile = try env.encryption.decrypt(
             file: encryptedFile,
-            using: bob,
+            using: env.bob,
             passphrase: "bob-secret-pass"
         )
         defer {
@@ -242,29 +254,29 @@ struct EncryptDecryptIntegrationTests {
 
     @Test("Alice encrypts for both Alice and Bob, both can decrypt")
     func testMultipleRecipientsRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "This message is encrypted for both Alice and Bob"
 
         // Encrypt for both recipients
-        let encrypted = try encryption.encrypt(
+        let encrypted = try env.encryption.encrypt(
             message: originalMessage,
-            for: [alice, bob],
+            for: [env.alice, env.bob],
             armored: true
         )
 
         // Both should be able to decrypt
-        let aliceDecrypted = try encryption.decrypt(
+        let aliceDecrypted = try env.encryption.decrypt(
             message: encrypted,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass"
         )
         #expect(aliceDecrypted == originalMessage)
 
-        let bobDecrypted = try encryption.decrypt(
+        let bobDecrypted = try env.encryption.decrypt(
             message: encrypted,
-            using: bob,
+            using: env.bob,
             passphrase: "bob-secret-pass"
         )
         #expect(bobDecrypted == originalMessage)
@@ -274,28 +286,28 @@ struct EncryptDecryptIntegrationTests {
 
     @Test("Wrong passphrase fails decryption")
     func testWrongPassphraseFailsDecryption() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Secret message"
-        let encrypted = try encryption.encrypt(message: originalMessage, for: [bob])
+        let encrypted = try env.encryption.encrypt(message: originalMessage, for: [env.bob])
 
         #expect(throws: OperationError.self) {
-            try encryption.decrypt(message: encrypted, using: bob, passphrase: "wrong-password")
+            try env.encryption.decrypt(message: encrypted, using: env.bob, passphrase: "wrong-password")
         }
     }
 
     @Test("Cannot decrypt with wrong recipient key")
     func testWrongRecipientFailsDecryption() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Message only for Bob"
-        let encrypted = try encryption.encrypt(message: originalMessage, for: [bob])
+        let encrypted = try env.encryption.encrypt(message: originalMessage, for: [env.bob])
 
         // Alice tries to decrypt Bob's message
         #expect(throws: OperationError.self) {
-            try encryption.decrypt(message: encrypted, using: alice, passphrase: "alice-secret-pass")
+            try env.encryption.decrypt(message: encrypted, using: env.alice, passphrase: "alice-secret-pass")
         }
     }
 
@@ -303,46 +315,46 @@ struct EncryptDecryptIntegrationTests {
 
     @Test("TryDecrypt automatically finds correct key")
     func testTryDecryptIntegration() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Message for Bob using tryDecrypt"
         let messageData = originalMessage.data(using: .utf8)!
 
-        let encrypted = try encryption.encrypt(data: messageData, for: [bob], armored: false)
+        let encrypted = try env.encryption.encrypt(data: messageData, for: [env.bob], armored: false)
 
         // tryDecrypt should find Bob's key automatically
-        let (decrypted, foundKey) = try encryption.tryDecrypt(
+        let (decrypted, foundKey) = try env.encryption.tryDecrypt(
             data: encrypted,
             passphrase: "bob-secret-pass"
         )
 
         let decryptedMessage = String(data: decrypted, encoding: .utf8)
         #expect(decryptedMessage == originalMessage)
-        #expect(foundKey.fingerprint == bob.fingerprint)
+        #expect(foundKey.fingerprint == env.bob.fingerprint)
     }
 
     // MARK: - Armored vs Binary Format Tests
 
     @Test("Round-trip comparison: armored vs binary")
     func testArmoredVsBinaryRoundTrip() throws {
-        let (keyring, encryption, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Testing armored vs binary format"
 
         // Encrypt with armor
-        let armoredEncrypted = try encryption.encrypt(message: originalMessage, for: [bob], armored: true)
+        let armoredEncrypted = try env.encryption.encrypt(message: originalMessage, for: [env.bob], armored: true)
         #expect(armoredEncrypted.contains("-----BEGIN PGP MESSAGE-----"))
 
         // Encrypt without armor
-        let binaryEncrypted = try encryption.encrypt(message: originalMessage, for: [bob], armored: false)
+        let binaryEncrypted = try env.encryption.encrypt(message: originalMessage, for: [env.bob], armored: false)
         #expect(!binaryEncrypted.contains("-----BEGIN PGP MESSAGE-----"))
 
         // Both should decrypt to the same message
-        let armoredDecrypted = try encryption.decrypt(
+        let armoredDecrypted = try env.encryption.decrypt(
             message: armoredEncrypted,
-            using: bob,
+            using: env.bob,
             passphrase: "bob-secret-pass"
         )
         #expect(armoredDecrypted == originalMessage)
@@ -351,9 +363,9 @@ struct EncryptDecryptIntegrationTests {
         guard let binaryData = Data(base64Encoded: binaryEncrypted) else {
             throw OperationError.decryptionFailed(underlying: nil)
         }
-        let binaryDecrypted = try encryption.decrypt(
+        let binaryDecrypted = try env.encryption.decrypt(
             data: binaryData,
-            using: bob,
+            using: env.bob,
             passphrase: "bob-secret-pass"
         )
         let binaryDecryptedString = String(data: binaryDecrypted, encoding: .utf8)
@@ -369,8 +381,8 @@ struct EncryptDecryptIntegrationTests {
         let encryption = EncryptionService(keyringService: keyring)
 
         // Step 1: Generate keys for two users
-        let sender = createTestKeyPair(email: "sender@example.com", passphrase: "sender123")
-        let recipient = createTestKeyPair(email: "recipient@example.com", passphrase: "recipient456")
+        let sender = try createTestKeyPair(email: "sender@example.com", passphrase: "sender123")
+        let recipient = try createTestKeyPair(email: "recipient@example.com", passphrase: "recipient456")
 
         // Step 2: Add keys to keyring
         try keyring.addKey(sender.rawKey)

@@ -217,21 +217,18 @@ nonisolated struct PGPKeyModel: Identifiable, Hashable, PGPKeyCapabilityProvidin
     static func == (lhs: PGPKeyModel, rhs: PGPKeyModel) -> Bool {
         lhs.id == rhs.id
     }
-
 }
 
 #if DEBUG
 extension PGPKeyModel {
-    /// SwiftUI preview fixture. DEBUG-only and never on a release-visible path;
-    /// `try!` here surfaces a misconfigured preview environment immediately
-    /// rather than masking it.
+    /// SwiftUI preview fixture. DEBUG-only and never on a release-visible path.
     static var preview: PGPKeyModel {
-        let keyGenerator = KeyGenerator()
-        let key = try! keyGenerator.generate(
-            for: "preview@example.com",
-            passphrase: "preview"
-        )
-        return PGPKeyModel(from: key)
+        do {
+            let key = try KeyGenerator().generate(for: "preview@example.com", passphrase: "preview")
+            return PGPKeyModel(from: key)
+        } catch {
+            preconditionFailure("Could not generate preview key: \(error)")
+        }
     }
 }
 #endif

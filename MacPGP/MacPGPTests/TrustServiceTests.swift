@@ -5,10 +5,10 @@
 //  Created by auto-claude on 10/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("TrustService Tests")
@@ -23,10 +23,10 @@ struct TrustServiceTests {
         isSecret: Bool = false,
         isExpired: Bool = false,
         isRevoked: Bool = false
-    ) -> PGPKeyModel {
+    ) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let rawKey = try! keyGen.generate(for: email, passphrase: "test")
+        let rawKey = try keyGen.generate(for: email, passphrase: "test")
 
         let key = PGPKeyModel(
             from: rawKey,
@@ -70,11 +70,11 @@ struct TrustServiceTests {
     }
 
     @Test("Is key valid for encryption - valid key")
-    func testIsKeyValidForEncryptionValid() {
+    func testIsKeyValidForEncryptionValid() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let validKey = createMockKey(email: "valid@test.com", trustLevel: .full)
+        let validKey = try createMockKey(email: "valid@test.com", trustLevel: .full)
 
         let isValid = trustService.isKeyValidForEncryption(validKey)
 
@@ -82,11 +82,11 @@ struct TrustServiceTests {
     }
 
     @Test("Is key valid for encryption - never trust key")
-    func testIsKeyValidForEncryptionNever() {
+    func testIsKeyValidForEncryptionNever() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let neverKey = createMockKey(email: "never@test.com", trustLevel: .never)
+        let neverKey = try createMockKey(email: "never@test.com", trustLevel: .never)
 
         let isValid = trustService.isKeyValidForEncryption(neverKey)
 
@@ -94,11 +94,11 @@ struct TrustServiceTests {
     }
 
     @Test("Is key valid for encryption - expired key")
-    func testIsKeyValidForEncryptionExpired() {
+    func testIsKeyValidForEncryptionExpired() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let expiredKey = createMockKey(email: "expired@test.com", trustLevel: .full, isExpired: true)
+        let expiredKey = try createMockKey(email: "expired@test.com", trustLevel: .full, isExpired: true)
 
         let isValid = trustService.isKeyValidForEncryption(expiredKey)
 
@@ -106,11 +106,11 @@ struct TrustServiceTests {
     }
 
     @Test("Is key valid for encryption - revoked key")
-    func testIsKeyValidForEncryptionRevoked() {
+    func testIsKeyValidForEncryptionRevoked() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let revokedKey = createMockKey(email: "revoked@test.com", trustLevel: .full, isRevoked: true)
+        let revokedKey = try createMockKey(email: "revoked@test.com", trustLevel: .full, isRevoked: true)
 
         let isValid = trustService.isKeyValidForEncryption(revokedKey)
 
@@ -118,11 +118,11 @@ struct TrustServiceTests {
     }
 
     @Test("Is key valid for encryption - unknown trust key is still valid")
-    func testIsKeyValidForEncryptionUnknown() {
+    func testIsKeyValidForEncryptionUnknown() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let unknownKey = createMockKey(email: "unknown@test.com", trustLevel: .unknown)
+        let unknownKey = try createMockKey(email: "unknown@test.com", trustLevel: .unknown)
 
         let isValid = trustService.isKeyValidForEncryption(unknownKey)
 
@@ -131,11 +131,11 @@ struct TrustServiceTests {
     }
 
     @Test("Get trust warning for never-trusted key")
-    func testGetTrustWarningNever() {
+    func testGetTrustWarningNever() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let neverKey = createMockKey(email: "never@test.com", trustLevel: .never)
+        let neverKey = try createMockKey(email: "never@test.com", trustLevel: .never)
 
         let warning = trustService.getTrustWarning(for: neverKey)
 
@@ -144,11 +144,11 @@ struct TrustServiceTests {
     }
 
     @Test("Get trust warning for unknown key")
-    func testGetTrustWarningUnknown() {
+    func testGetTrustWarningUnknown() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let unknownKey = createMockKey(email: "unknown@test.com", trustLevel: .unknown)
+        let unknownKey = try createMockKey(email: "unknown@test.com", trustLevel: .unknown)
 
         let warning = trustService.getTrustWarning(for: unknownKey)
 
@@ -157,11 +157,11 @@ struct TrustServiceTests {
     }
 
     @Test("Get trust warning for expired key")
-    func testGetTrustWarningExpired() {
+    func testGetTrustWarningExpired() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let expiredKey = createMockKey(email: "expired@test.com", trustLevel: .full, isExpired: true)
+        let expiredKey = try createMockKey(email: "expired@test.com", trustLevel: .full, isExpired: true)
 
         let warning = trustService.getTrustWarning(for: expiredKey)
 
@@ -170,11 +170,11 @@ struct TrustServiceTests {
     }
 
     @Test("Get trust warning for revoked key")
-    func testGetTrustWarningRevoked() {
+    func testGetTrustWarningRevoked() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let revokedKey = createMockKey(email: "revoked@test.com", trustLevel: .full, isRevoked: true)
+        let revokedKey = try createMockKey(email: "revoked@test.com", trustLevel: .full, isRevoked: true)
 
         let warning = trustService.getTrustWarning(for: revokedKey)
 
@@ -183,11 +183,11 @@ struct TrustServiceTests {
     }
 
     @Test("Get trust warning returns nil for fully trusted key")
-    func testGetTrustWarningNone() {
+    func testGetTrustWarningNone() throws {
         let keyringService = KeyringService()
         let trustService = TrustService(keyringService: keyringService)
 
-        let ultimateKey = createMockKey(email: "ultimate@test.com", trustLevel: .ultimate, isSecret: true)
+        let ultimateKey = try createMockKey(email: "ultimate@test.com", trustLevel: .ultimate, isSecret: true)
 
         let warning = trustService.getTrustWarning(for: ultimateKey)
 

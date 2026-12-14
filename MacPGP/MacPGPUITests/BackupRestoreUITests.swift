@@ -154,7 +154,7 @@ final class BackupRestoreUITests: XCTestCase {
                     if backupSheet.waitForExistence(timeout: 2) {
                         // Step 1: Key Selection - verify at least one checkbox exists
                         let checkboxes = app.checkBoxes
-                        XCTAssertTrue(checkboxes.count > 0, "At least one key checkbox should exist")
+                        XCTAssertTrue(checkboxes.firstMatch.exists, "At least one key checkbox should exist")
 
                         // Try to proceed to next step
                         let nextButton = app.buttons["Next"]

@@ -6,10 +6,10 @@
 //  the process with preconditionFailure (issue #140).
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 private struct FakeBackendError: Error, Equatable {}
 

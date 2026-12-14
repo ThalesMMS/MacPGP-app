@@ -8,9 +8,9 @@
 //
 
 import Foundation
-import Testing
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("Keyserver Stub Tests", .serialized)

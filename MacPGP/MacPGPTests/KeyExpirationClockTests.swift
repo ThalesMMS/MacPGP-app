@@ -6,10 +6,10 @@
 //  operation boundary (issue #147) rather than cached when the model is built.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 private final class ClockTestBundleToken: NSObject {}
 
@@ -75,7 +75,7 @@ struct KeyExpirationClockTests {
         let generator = KeyGenerator()
         generator.keyAlgorithm = .RSA
         generator.keyBitsLength = 2048
-        let key = try! generator.generate(
+        let key = try generator.generate(
             for: "expiration-clock-\(UUID().uuidString)@example.com",
             passphrase: passphrase
         )

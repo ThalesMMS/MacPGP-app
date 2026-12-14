@@ -5,10 +5,10 @@
 //  Created by auto-claude on 10/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("RevocationService Tests", .serialized)
@@ -17,10 +17,10 @@ struct RevocationServiceTests {
     // MARK: - Test Helpers
 
     /// Creates a test key for testing purposes
-    private func createTestKey(isSecret: Bool = true) -> PGPKeyModel {
+    private func createTestKey(isSecret: Bool = true) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: "test@example.com", passphrase: "testpass")
+        let key = try keyGen.generate(for: "test@example.com", passphrase: "testpass")
 
         if isSecret {
             return PGPKeyModel(from: key)
@@ -33,12 +33,12 @@ struct RevocationServiceTests {
     }
 
     /// Creates multiple test keys
-    private func createTestKeys(count: Int, includeRevoked: Bool = false) -> [PGPKeyModel] {
+    private func createTestKeys(count: Int, includeRevoked: Bool = false) throws -> [PGPKeyModel] {
         var keys: [PGPKeyModel] = []
-        for i in 0..<count {
+        for i in 0 ..< count {
             let keyGen = KeyGenerator()
             keyGen.keyBitsLength = 2048
-            let key = try! keyGen.generate(for: "test\(i)@example.com", passphrase: "pass\(i)")
+            let key = try keyGen.generate(for: "test\(i)@example.com", passphrase: "pass\(i)")
             keys.append(PGPKeyModel(from: key))
         }
         return keys
@@ -174,7 +174,7 @@ struct RevocationServiceTests {
     @Test("generateRevocationCertificate returns armored data and applyRevocation marks the key as revoked")
     func testGenerateAndApplyRevocationCertificate() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
         let keyringService = try createKeyringService(containing: [key])
 
         let certificate = try service.generateRevocationCertificate(
@@ -200,9 +200,9 @@ struct RevocationServiceTests {
     }
 
     @Test("generateRevocationCertificate fails with invalid passphrase")
-    func testGenerateRevocationCertificateInvalidPassphrase() {
+    func testGenerateRevocationCertificateInvalidPassphrase() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         do {
             _ = try service.generateRevocationCertificate(
@@ -221,9 +221,9 @@ struct RevocationServiceTests {
     // MARK: - generateRevocationCertificate Error Tests
 
     @Test("generateRevocationCertificate fails for public-only key")
-    func testGenerateRevocationCertificatePublicKeyError() {
+    func testGenerateRevocationCertificatePublicKeyError() throws {
         let service = RevocationService.shared
-        let publicKey = createTestKey(isSecret: false)
+        let publicKey = try createTestKey(isSecret: false)
 
         do {
             _ = try service.generateRevocationCertificate(
@@ -246,9 +246,9 @@ struct RevocationServiceTests {
     }
 
     @Test("generateRevocationCertificate fails for empty passphrase")
-    func testGenerateRevocationCertificateEmptyPassphrase() {
+    func testGenerateRevocationCertificateEmptyPassphrase() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         do {
             _ = try service.generateRevocationCertificate(
@@ -271,9 +271,9 @@ struct RevocationServiceTests {
     }
 
     @Test("generateRevocationCertificate succeeds for a valid secret key")
-    func testGenerateRevocationCertificateNotImplemented() {
+    func testGenerateRevocationCertificateNotImplemented() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         do {
             let certificate = try service.generateRevocationCertificate(
@@ -292,9 +292,9 @@ struct RevocationServiceTests {
     }
 
     @Test("generateRevocationCertificate sets lastError on failure")
-    func testGenerateRevocationCertificateSetsLastError() {
+    func testGenerateRevocationCertificateSetsLastError() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         do {
             _ = try service.generateRevocationCertificate(
@@ -315,9 +315,9 @@ struct RevocationServiceTests {
     }
 
     @Test("generateRevocationCertificate resets isProcessing flag")
-    func testGenerateRevocationCertificateResetsProcessingFlag() {
+    func testGenerateRevocationCertificateResetsProcessingFlag() throws {
         let service = RevocationService.shared
-        let publicKey = createTestKey(isSecret: false)
+        let publicKey = try createTestKey(isSecret: false)
 
         do {
             _ = try service.generateRevocationCertificate(
@@ -336,11 +336,11 @@ struct RevocationServiceTests {
     }
 
     @Test("generateRevocationCertificate accepts all revocation reasons")
-    func testGenerateRevocationCertificateAllReasons() {
+    func testGenerateRevocationCertificateAllReasons() throws {
         let service = RevocationService.shared
 
         for reason in RevocationReason.allCases {
-            let key = createTestKey(isSecret: true)
+            let key = try createTestKey(isSecret: true)
             let certificate = try? service.generateRevocationCertificate(
                 for: key,
                 reason: reason,
@@ -355,9 +355,9 @@ struct RevocationServiceTests {
 
     @Test("generateRevocationCertificateAsync completes on main thread")
     @MainActor
-    func testGenerateRevocationCertificateAsyncMainThread() async {
+    func testGenerateRevocationCertificateAsyncMainThread() async throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         do {
             let certificate = try await service.generateRevocationCertificateAsync(
@@ -373,9 +373,9 @@ struct RevocationServiceTests {
 
     @Test("generateRevocationCertificateAsync returns failure for public key")
     @MainActor
-    func testGenerateRevocationCertificateAsyncPublicKeyFailure() async {
+    func testGenerateRevocationCertificateAsyncPublicKeyFailure() async throws {
         let service = RevocationService.shared
-        let publicKey = createTestKey(isSecret: false)
+        let publicKey = try createTestKey(isSecret: false)
 
         do {
             _ = try await service.generateRevocationCertificateAsync(
@@ -398,9 +398,9 @@ struct RevocationServiceTests {
 
     @Test("generateRevocationCertificateAsync handles empty passphrase")
     @MainActor
-    func testGenerateRevocationCertificateAsyncEmptyPassphrase() async {
+    func testGenerateRevocationCertificateAsyncEmptyPassphrase() async throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         do {
             _ = try await service.generateRevocationCertificateAsync(
@@ -420,7 +420,9 @@ struct RevocationServiceTests {
         }
         #expect(!service.isProcessing)
     }
+}
 
+extension RevocationServiceTests {
     // MARK: - importRevocationCertificate Tests
 
     @Test("importRevocationCertificate rejects invalid certificate data")
@@ -499,7 +501,7 @@ struct RevocationServiceTests {
     @Test("importRevocationCertificate returns matching local key fingerprint")
     func testImportRevocationCertificateMatchesLocalKey() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
         let keyringService = try createKeyringService(containing: [key])
         let certificate = try service.generateRevocationCertificate(
             for: key,
@@ -529,7 +531,7 @@ struct RevocationServiceTests {
     @Test("importRevocationCertificate rejects certificate without local key")
     func testImportRevocationCertificateRejectsMissingLocalKey() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
         let keyringService = try createKeyringService()
         let certificate = try service.generateRevocationCertificate(
             for: key,
@@ -554,8 +556,8 @@ struct RevocationServiceTests {
     @Test("importRevocationCertificate rejects certificate for different selected key")
     func testImportRevocationCertificateRejectsDifferentExpectedKey() throws {
         let service = RevocationService.shared
-        let revokedKey = createTestKey(isSecret: true)
-        let selectedKey = createTestKey(isSecret: true)
+        let revokedKey = try createTestKey(isSecret: true)
+        let selectedKey = try createTestKey(isSecret: true)
         let keyringService = try createKeyringService(containing: [revokedKey, selectedKey])
         let certificate = try service.generateRevocationCertificate(
             for: revokedKey,
@@ -581,9 +583,9 @@ struct RevocationServiceTests {
     // MARK: - applyRevocation Tests
 
     @Test("applyRevocation rejects invalid certificate data")
-    func testApplyRevocationNotImplemented() {
+    func testApplyRevocationNotImplemented() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
         let testData = Data("certificate".utf8)
 
         do {
@@ -603,9 +605,9 @@ struct RevocationServiceTests {
     }
 
     @Test("applyRevocation sets lastError on failure")
-    func testApplyRevocationSetsLastError() {
+    func testApplyRevocationSetsLastError() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
         let testData = Data("cert".utf8)
 
         do {
@@ -620,9 +622,9 @@ struct RevocationServiceTests {
     }
 
     @Test("applyRevocation resets isProcessing flag")
-    func testApplyRevocationResetsProcessingFlag() {
+    func testApplyRevocationResetsProcessingFlag() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
         let testData = Data("cert".utf8)
 
         do {
@@ -641,9 +643,9 @@ struct RevocationServiceTests {
 
     @Test("applyRevocationAsync completes on main thread")
     @MainActor
-    func testApplyRevocationAsyncMainThread() async {
+    func testApplyRevocationAsyncMainThread() async throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
         guard let certificate = try? service.generateRevocationCertificate(
             for: key,
             reason: .compromised,
@@ -662,9 +664,9 @@ struct RevocationServiceTests {
 
     @Test("applyRevocationAsync returns failure for invalid certificate data")
     @MainActor
-    func testApplyRevocationAsyncFailure() async {
+    func testApplyRevocationAsyncFailure() async throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
         let testData = Data("cert".utf8)
         do {
             _ = try await service.applyRevocationAsync(to: key, certificate: testData)
@@ -684,9 +686,9 @@ struct RevocationServiceTests {
     // MARK: - isRevoked Tests
 
     @Test("isRevoked returns false for non-revoked key")
-    func testIsRevokedFalse() {
+    func testIsRevokedFalse() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         let result = service.isRevoked(key)
 
@@ -694,9 +696,9 @@ struct RevocationServiceTests {
     }
 
     @Test("isRevoked correctly reads key property")
-    func testIsRevokedReadsProperty() {
+    func testIsRevokedReadsProperty() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         let result = service.isRevoked(key)
 
@@ -715,9 +717,9 @@ struct RevocationServiceTests {
     }
 
     @Test("getRevokedKeys returns empty for non-revoked keys")
-    func testGetRevokedKeysNonRevokedKeys() {
+    func testGetRevokedKeysNonRevokedKeys() throws {
         let service = RevocationService.shared
-        let keys = createTestKeys(count: 3)
+        let keys = try createTestKeys(count: 3)
 
         let result = service.getRevokedKeys(from: keys)
 
@@ -726,9 +728,9 @@ struct RevocationServiceTests {
     }
 
     @Test("getRevokedKeys filters correctly")
-    func testGetRevokedKeysFiltering() {
+    func testGetRevokedKeysFiltering() throws {
         let service = RevocationService.shared
-        let keys = createTestKeys(count: 5)
+        let keys = try createTestKeys(count: 5)
 
         let result = service.getRevokedKeys(from: keys)
 
@@ -739,23 +741,23 @@ struct RevocationServiceTests {
     }
 
     @Test("getRevokedKeys preserves order")
-    func testGetRevokedKeysOrder() {
+    func testGetRevokedKeysOrder() throws {
         let service = RevocationService.shared
-        let keys = createTestKeys(count: 3)
+        let keys = try createTestKeys(count: 3)
 
         let result = service.getRevokedKeys(from: keys)
 
         // Result should maintain the same order as input
         // (This test mainly verifies the filter operation works correctly)
-        #expect(result.count >= 0)
+        #expect(result.isEmpty)
     }
 
     // MARK: - validateKeyUsability Tests
 
     @Test("validateKeyUsability returns empty for valid key")
-    func testValidateKeyUsabilityValid() {
+    func testValidateKeyUsabilityValid() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         let issues = service.validateKeyUsability(key)
 
@@ -764,9 +766,9 @@ struct RevocationServiceTests {
     }
 
     @Test("validateKeyUsability checks revocation status")
-    func testValidateKeyUsabilityRevoked() {
+    func testValidateKeyUsabilityRevoked() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         // Test the logic for revoked keys
         if key.isRevoked {
@@ -776,9 +778,9 @@ struct RevocationServiceTests {
     }
 
     @Test("validateKeyUsability checks expiration status")
-    func testValidateKeyUsabilityExpired() {
+    func testValidateKeyUsabilityExpired() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         // Test the logic for expired keys
         if key.isExpired {
@@ -788,9 +790,9 @@ struct RevocationServiceTests {
     }
 
     @Test("validateKeyUsability returns multiple issues")
-    func testValidateKeyUsabilityMultipleIssues() {
+    func testValidateKeyUsabilityMultipleIssues() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         let issues = service.validateKeyUsability(key)
 
@@ -800,9 +802,9 @@ struct RevocationServiceTests {
     }
 
     @Test("validateKeyUsability issue messages are descriptive")
-    func testValidateKeyUsabilityDescriptiveMessages() {
+    func testValidateKeyUsabilityDescriptiveMessages() throws {
         let service = RevocationService.shared
-        let key = createTestKey(isSecret: true)
+        let key = try createTestKey(isSecret: true)
 
         let issues = service.validateKeyUsability(key)
 

@@ -1,5 +1,5 @@
-import Testing
 @testable import MacPGP
+import Testing
 
 @Suite("SidebarItem Tests")
 struct SidebarItemTests {

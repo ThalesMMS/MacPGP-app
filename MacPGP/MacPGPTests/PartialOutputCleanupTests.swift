@@ -8,9 +8,9 @@
 //
 
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @Suite("Partial output cleanup (#177)")
 struct PartialOutputCleanupTests {

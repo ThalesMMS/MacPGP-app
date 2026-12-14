@@ -10,11 +10,17 @@ nonisolated enum UploadFailureReason {
     var localizedDescription: String {
         switch self {
         case .sanitizeArmoredKey:
-            return NSLocalizedString("error.upload_failed.reason.sanitize_armored_key", comment: "Reason when armored key data could not be sanitized before upload")
+            return NSLocalizedString(
+                "error.upload_failed.reason.sanitize_armored_key",
+                comment: "Reason when armored key data could not be sanitized before upload"
+            )
         case .armorKey:
             return NSLocalizedString("error.upload_failed.reason.armor_key", comment: "Reason when key data could not be armored before upload")
         case .multipleKeysBundled:
-            return NSLocalizedString("error.upload_failed.reason.multiple_keys_bundled", comment: "Reason when multiple keys are bundled in a single upload payload")
+            return NSLocalizedString(
+                "error.upload_failed.reason.multiple_keys_bundled",
+                comment: "Reason when multiple keys are bundled in a single upload payload"
+            )
         case .invalidKeyData:
             return NSLocalizedString("error.upload_failed.reason.invalid_key_data", comment: "Reason when uploaded key data cannot be parsed")
         case .encodeArmoredKeyData:
@@ -46,9 +52,15 @@ nonisolated enum KeyServerError: LocalizedError {
         case .invalidURL:
             return NSLocalizedString("error.invalid_url.description", comment: "Error description when the keyserver URL is invalid")
         case .networkError(let error):
-            return String(format: NSLocalizedString("error.network_error.description", comment: "Error description when a network error occurs connecting to keyserver"), error.localizedDescription)
+            return String(format: NSLocalizedString(
+                "error.network_error.description",
+                comment: "Error description when a network error occurs connecting to keyserver"
+            ), error.localizedDescription)
         case .serverError(let statusCode):
-            return String(format: NSLocalizedString("error.server_error.description", comment: "Error description when the keyserver returns an HTTP error"), statusCode)
+            return String(format: NSLocalizedString(
+                "error.server_error.description",
+                comment: "Error description when the keyserver returns an HTTP error"
+            ), statusCode)
         case .invalidResponse:
             return NSLocalizedString("error.invalid_response.description", comment: "Error description when the keyserver returns an invalid response")
         case .keyNotFound:
@@ -60,11 +72,20 @@ nonisolated enum KeyServerError: LocalizedError {
         case .noEnabledServers:
             return NSLocalizedString("error.no_enabled_servers.description", comment: "Error description when no keyservers are enabled in configuration")
         case .insecureTransportNotAllowed(let host):
-            return String(format: NSLocalizedString("error.insecure_transport.description", comment: "Error description when a keyserver request is blocked because it uses insecure transport"), host)
+            return String(format: NSLocalizedString(
+                "error.insecure_transport.description",
+                comment: "Error description when a keyserver request is blocked because it uses insecure transport"
+            ), host)
         case .insecureUploadProhibited(let host):
-            return String(format: NSLocalizedString("error.insecure_upload.description", comment: "Error description when a key upload is blocked because the keyserver uses insecure transport"), host)
+            return String(format: NSLocalizedString(
+                "error.insecure_upload.description",
+                comment: "Error description when a key upload is blocked because the keyserver uses insecure transport"
+            ), host)
         case .fingerprintMismatch:
-            return NSLocalizedString("error.fingerprint_mismatch.description", comment: "Error description when a fetched key does not match the selected search result's fingerprint")
+            return NSLocalizedString(
+                "error.fingerprint_mismatch.description",
+                comment: "Error description when a fetched key does not match the selected search result's fingerprint"
+            )
         case .ambiguousKeyID:
             return NSLocalizedString("error.ambiguous_key_id.description", comment: "Error description when a keyserver result only has a short key ID")
         }
@@ -89,13 +110,25 @@ nonisolated enum KeyServerError: LocalizedError {
         case .noEnabledServers:
             return NSLocalizedString("error.no_enabled_servers.recovery", comment: "Recovery suggestion when no keyservers are enabled")
         case .insecureTransportNotAllowed:
-            return NSLocalizedString("error.insecure_transport.recovery", comment: "Recovery suggestion when a keyserver request is blocked because it uses insecure transport")
+            return NSLocalizedString(
+                "error.insecure_transport.recovery",
+                comment: "Recovery suggestion when a keyserver request is blocked because it uses insecure transport"
+            )
         case .insecureUploadProhibited:
-            return NSLocalizedString("error.insecure_upload.recovery", comment: "Recovery suggestion when a key upload is blocked because the keyserver uses insecure transport")
+            return NSLocalizedString(
+                "error.insecure_upload.recovery",
+                comment: "Recovery suggestion when a key upload is blocked because the keyserver uses insecure transport"
+            )
         case .fingerprintMismatch:
-            return NSLocalizedString("error.fingerprint_mismatch.recovery", comment: "Recovery suggestion when a fetched key does not match the selected search result")
+            return NSLocalizedString(
+                "error.fingerprint_mismatch.recovery",
+                comment: "Recovery suggestion when a fetched key does not match the selected search result"
+            )
         case .ambiguousKeyID:
-            return NSLocalizedString("error.fingerprint_mismatch.recovery", comment: "Recovery suggestion when a fetched key does not match the selected search result")
+            return NSLocalizedString(
+                "error.fingerprint_mismatch.recovery",
+                comment: "Recovery suggestion when a fetched key does not match the selected search result"
+            )
         }
     }
 }

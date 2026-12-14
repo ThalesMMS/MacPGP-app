@@ -3,10 +3,10 @@
 //  MacPGPTests
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @Suite("OpenPGPPacketParser Tests")
 struct OpenPGPPacketParserTests {
@@ -150,7 +150,7 @@ struct OpenPGPPacketParserTests {
 
     @Test("a v4 signature with only an Issuer Fingerprint yields the fingerprint and its key ID")
     func testV4IssuerFingerprintOnly() {
-        let fingerprint: [UInt8] = Array(0..<20)
+        let fingerprint: [UInt8] = Array(0 ..< 20)
         let subpacket: [UInt8] = [22, 33, 4] + fingerprint
         let body: [UInt8] = [4, 0, 22, 8, 0, UInt8(subpacket.count)] + subpacket + [0, 0, 0xAB, 0xCD]
 
@@ -163,7 +163,7 @@ struct OpenPGPPacketParserTests {
 
     @Test("a v6 signature with 4-octet subpacket lengths yields the fingerprint and its key ID")
     func testV6IssuerFingerprint() {
-        let fingerprint: [UInt8] = Array(100..<132)
+        let fingerprint: [UInt8] = Array(100 ..< 132)
         let subpacket: [UInt8] = [34, UInt8(0x80 | 33), 6] + fingerprint // critical bit set
         let body: [UInt8] = [6, 0, 27, 10, 0, 0, 0, UInt8(subpacket.count)] + subpacket + [0, 0, 0, 0, 0xAB, 0xCD]
 
@@ -175,7 +175,7 @@ struct OpenPGPPacketParserTests {
 
     @Test("the fingerprint is the preferred identifier when both subpackets are present")
     func testFingerprintPreferredOverKeyID() {
-        let fingerprint: [UInt8] = Array(0..<20)
+        let fingerprint: [UInt8] = Array(0 ..< 20)
         let hashed: [UInt8] = [22, 33, 4] + fingerprint
         let unhashed: [UInt8] = [9, 16, 1, 2, 3, 4, 5, 6, 7, 8]
         let body: [UInt8] = [4, 0, 22, 8, 0, UInt8(hashed.count)] + hashed + [0, UInt8(unhashed.count)] + unhashed + [0xAB, 0xCD]

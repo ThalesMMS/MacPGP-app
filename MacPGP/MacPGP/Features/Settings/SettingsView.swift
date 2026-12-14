@@ -158,7 +158,10 @@ struct SettingsView: View {
     private var securitySettings: some View {
         Form {
             Section(String(localized: "settings.passphrase_storage", comment: "Passphrase storage section header")) {
-                Toggle(String(localized: "settings.remember_passphrases", comment: "Toggle to remember passphrases in Keychain"), isOn: $preferences.rememberPassphrase)
+                Toggle(String(
+                    localized: "settings.remember_passphrases",
+                    comment: "Toggle to remember passphrases in Keychain"
+                ), isOn: $preferences.rememberPassphrase)
                     .onChange(of: preferences.rememberPassphrase) { _, rememberPassphrases in
                         if !rememberPassphrases {
                             PassphraseCache.shared.clear()
@@ -166,7 +169,10 @@ struct SettingsView: View {
                     }
 
                 if preferences.rememberPassphrase {
-                    Picker(String(localized: "settings.clear_after", comment: "Label for passphrase timeout picker"), selection: $preferences.passphraseTimeoutMinutes) {
+                    Picker(String(
+                        localized: "settings.clear_after",
+                        comment: "Label for passphrase timeout picker"
+                    ), selection: $preferences.passphraseTimeoutMinutes) {
                         Text(String(localized: "settings.clear_5_min", comment: "5 minutes timeout option")).tag(5)
                         Text(String(localized: "settings.clear_10_min", comment: "10 minutes timeout option")).tag(10)
                         Text(String(localized: "settings.clear_30_min", comment: "30 minutes timeout option")).tag(30)
@@ -195,7 +201,10 @@ struct SettingsView: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(String(localized: "settings.security.lock_now_title", comment: "In-memory passphrase lock row title"))
-                        Text(String(localized: "settings.security.lock_now_description", comment: "Explanation distinguishing the temporary cache, Keychain persistence, and system-lock behavior"))
+                        Text(String(
+                            localized: "settings.security.lock_now_description",
+                            comment: "Explanation distinguishing the temporary cache, Keychain persistence, and system-lock behavior"
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -227,12 +236,18 @@ struct SettingsView: View {
             Section(String(localized: "settings.backup.reminders", comment: "Backup reminders section header")) {
                 Toggle(String(localized: "settings.backup.enable_reminders", comment: "Toggle to enable backup reminders"), isOn: backupReminderEnabled)
 
-                Text(String(localized: "settings.backup.notification_permission_note", comment: "Explains contextual notification permission for backup reminders"))
+                Text(String(
+                    localized: "settings.backup.notification_permission_note",
+                    comment: "Explains contextual notification permission for backup reminders"
+                ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 if preferences.backupReminderEnabled {
-                    Picker(String(localized: "settings.backup.remind_every", comment: "Label for reminder interval picker"), selection: backupReminderIntervalDays) {
+                    Picker(String(
+                        localized: "settings.backup.remind_every",
+                        comment: "Label for reminder interval picker"
+                    ), selection: backupReminderIntervalDays) {
                         Text(String(localized: "settings.backup.interval.7_days", comment: "7 days interval option")).tag(7)
                         Text(String(localized: "settings.backup.interval.14_days", comment: "14 days interval option")).tag(14)
                         Text(String(localized: "settings.backup.interval.30_days", comment: "30 days interval option")).tag(30)

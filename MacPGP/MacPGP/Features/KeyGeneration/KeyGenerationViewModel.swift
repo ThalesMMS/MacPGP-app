@@ -1,6 +1,6 @@
 import Foundation
-import SwiftUI
 import RNPKit
+import SwiftUI
 
 @MainActor
 @Observable

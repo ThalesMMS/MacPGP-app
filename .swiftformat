@@ -1,0 +1,5 @@
+--swift-version 6.2
+--rules spaceAroundOperators,blankLinesAtEndOfScope,consecutiveBlankLines
+--trimwhitespace always
+--header ignore
+--exclude .git,DerivedData,TestResults,build,Vendor/RNPBridge

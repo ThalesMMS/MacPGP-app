@@ -6,10 +6,10 @@
 //  lock does not publish success or mutate state (issue #146).
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 /// Simple async gate: `wait()` suspends until `signal()` (does not block a thread).
 private actor AsyncGate {
@@ -35,15 +35,7 @@ private actor SlowBackupWorker: BackupWorking {
     let entered = AsyncGate()
     let release = AsyncGate()
 
-    func makePayload(
-        exportedData: Data,
-        keyFingerprints: [String],
-        useEncryption: Bool,
-        name: String?,
-        description: String?,
-        passphrase: String,
-        createdAt: Date
-    ) async throws -> Data {
+    func makePayload(_ request: BackupPayloadRequest) async throws -> Data {
         await entered.signal()
         await release.wait()
         return Data("payload".utf8)

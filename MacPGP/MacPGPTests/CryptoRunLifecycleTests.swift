@@ -1,7 +1,7 @@
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
-@testable import MacPGP
 
 @MainActor
 @Suite("Crypto Run Lifecycle Tests")
@@ -21,17 +21,17 @@ struct CryptoRunLifecycleTests {
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
         let keyring = KeyringService(persistence: KeyringPersistence(directoryOverride: keyringDirectory))
-        let key = makeSecretKey(email: "cancel-\(UUID().uuidString)@example.com", passphrase: "CancelPassphrase123!")
+        let key = try makeSecretKey(email: "cancel-\(UUID().uuidString)@example.com", passphrase: "CancelPassphrase123!")
         try keyring.addKey(key.rawKey)
 
         let service = EncryptionService(keyringService: keyring)
-        let encryptedFiles = try (0..<20).map { index in
+        let encryptedFiles = try (0 ..< 20).map { index in
             let inputFile = inputDirectory.appendingPathComponent("plain-\(index).txt")
             let payload = Data(repeating: UInt8(index), count: 256 * 1024)
             try payload.write(to: inputFile)
             return try service.encrypt(file: inputFile, for: [key], outputURL: encryptedDirectory, armored: false)
         }
-        let expectedOutputs = (0..<20).map { index in
+        let expectedOutputs = (0 ..< 20).map { index in
             outputDirectory.appendingPathComponent("plain-\(index).txt")
         }
 
@@ -67,7 +67,7 @@ struct CryptoRunLifecycleTests {
                     .appendingPathComponent("CryptoRunLifecycleTests-\(UUID().uuidString)", isDirectory: true)
             )
         )
-        let key = makeSecretKey(email: "duplicate-\(UUID().uuidString)@example.com", passphrase: "DuplicatePassphrase123!")
+        let key = try makeSecretKey(email: "duplicate-\(UUID().uuidString)@example.com", passphrase: "DuplicatePassphrase123!")
         try keyring.addKey(key.rawKey)
 
         let sessionState = SessionStateManager()
@@ -89,14 +89,14 @@ struct CryptoRunLifecycleTests {
         #expect(sessionState.encryptOutputText == "existing output")
     }
 
-    private func makeSecretKey(email: String, passphrase: String) -> PGPKeyModel {
+    private func makeSecretKey(email: String, passphrase: String) throws -> PGPKeyModel {
         let generator = KeyGenerator()
         generator.keyBitsLength = 2048
-        return PGPKeyModel(from: try! generator.generate(for: email, passphrase: passphrase))
+        return PGPKeyModel(from: try generator.generate(for: email, passphrase: passphrase))
     }
 
     private func waitForFirstOutput(_ sessionState: SessionStateManager) async {
-        for _ in 0..<300 {
+        for _ in 0 ..< 300 {
             if !sessionState.decryptOutputFiles.isEmpty {
                 return
             }
@@ -107,7 +107,7 @@ struct CryptoRunLifecycleTests {
     }
 
     private func waitForDecryptionToFinish(_ viewModel: DecryptViewModel) async {
-        for _ in 0..<300 {
+        for _ in 0 ..< 300 {
             if !viewModel.isProcessing {
                 return
             }

@@ -1,5 +1,41 @@
-/MacPGP/build
+/.build
+
+# Auto Claude data directory
+.auto-claude/
+
+# Auto Claude generated files
+.auto-claude-security.json
+.auto-claude-status
+.claude_settings.json
+.worktrees/
+.security-key
+logs/security/
+CLAUDE.md
+*-CLAUDE.md
+
+# Xcode build artifacts
+MacPGP/build/
+build/
+
+# Xcode per-user state
+**/xcuserdata/
+*.xcuserstate
+
+# Xcode DerivedData-like build state under MacPGP/
+MacPGP/.build/
+
+# Xcode build/test output produced by CI and local runs
+/DerivedData/
+/TestResults/
+
 .DS_Store
+
+# SwiftPM build output for vendored packages
+**/.build/
+/.taskforge/
+
+# libFuzzer crash artifacts (scripts/fuzz.sh); turn them into regression tests
+/Fuzz/Crashes/
 
 # Secrets and credentials
 .env
@@ -18,16 +54,10 @@
 *.keystore
 *credentials*.json
 *secret*.json
-CLAUDE.md
-/MacPGP/.build
-/build
-AGENTS.md
-/docs
-/docs
-/app-store-assets
-/website
-THIRD_PARTY_NOTICES.md
-RELEASING.md
-/scripts/manual-testing-guide
-/DerivedData
-/TestResults
+
+# Test fixtures and fuzz corpus
+!/Fuzz/Corpus/PacketParserFuzz/cleartext-signed.asc
+!/Fuzz/Corpus/PacketParserFuzz/v4-detached-signature.asc
+!/MacPGP/MacPGPTests/Resources/eddsa_testkey.asc
+!/MacPGP/MacPGPTests/Resources/no_mdc_message.asc
+!/MacPGP/MacPGPTests/Resources/no_mdc_testkey.asc

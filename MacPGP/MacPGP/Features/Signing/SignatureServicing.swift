@@ -1,5 +1,17 @@
 import Foundation
 
+nonisolated struct MessageSigningOptions: Sendable {
+    let cleartext: Bool
+    let detached: Bool
+    let armored: Bool
+}
+
+nonisolated struct FileSigningOptions: Sendable {
+    let detached: Bool
+    let outputURL: URL?
+    let armored: Bool
+}
+
 /// Injectable seam over the async signing and verification operations used by
 /// `SignViewModel` and `VerifyViewModel`. Injecting a protocol (rather than the
 /// concrete `SigningService`) lets the orchestration be unit-tested with a
@@ -9,18 +21,14 @@ protocol SignatureServicing {
         message: String,
         using key: PGPKeyModel,
         passphrase: String,
-        cleartext: Bool,
-        detached: Bool,
-        armored: Bool
+        options: MessageSigningOptions
     ) async throws -> String
 
     func signAsync(
         file: URL,
         using key: PGPKeyModel,
         passphrase: String,
-        detached: Bool,
-        outputURL: URL?,
-        armored: Bool,
+        options: FileSigningOptions,
         commitGate: FileCommitGate?
     ) async throws -> URL
 

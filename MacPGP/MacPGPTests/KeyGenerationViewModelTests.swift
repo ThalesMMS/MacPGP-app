@@ -1,5 +1,5 @@
-@testable import MacPGP
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Testing
 

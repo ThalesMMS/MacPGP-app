@@ -31,9 +31,21 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
     var description: String {
         switch self {
-        case .keyring: return String(localized: "sidebar.keyring.description", defaultValue: "Manage your PGP keys", comment: "Description for keyring sidebar item")
-        case .encrypt: return String(localized: "sidebar.encrypt.description", defaultValue: "Encrypt messages or files", comment: "Description for encrypt sidebar item")
-        case .decrypt: return String(localized: "sidebar.decrypt.description", defaultValue: "Decrypt messages or files", comment: "Description for decrypt sidebar item")
+        case .keyring: return String(
+            localized: "sidebar.keyring.description",
+            defaultValue: "Manage your PGP keys",
+            comment: "Description for keyring sidebar item"
+        )
+        case .encrypt: return String(
+            localized: "sidebar.encrypt.description",
+            defaultValue: "Encrypt messages or files",
+            comment: "Description for encrypt sidebar item"
+        )
+        case .decrypt: return String(
+            localized: "sidebar.decrypt.description",
+            defaultValue: "Decrypt messages or files",
+            comment: "Description for decrypt sidebar item"
+        )
         case .sign: return String(localized: "sidebar.sign.description", defaultValue: "Sign messages or files", comment: "Description for sign sidebar item")
         case .verify: return String(localized: "sidebar.verify.description", defaultValue: "Verify signatures", comment: "Description for verify sidebar item")
         }

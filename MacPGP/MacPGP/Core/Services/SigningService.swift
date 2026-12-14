@@ -36,15 +36,13 @@ internal final class SigningService {
         _ message: String,
         using material: KeyringSigningMaterial,
         passphrase: String,
-        cleartext: Bool,
-        detached: Bool,
-        armored: Bool
+        options: MessageSigningOptions
     ) throws -> String {
         guard let messageData = message.data(using: .utf8) else {
             throw OperationError.signingFailed(underlying: nil)
         }
 
-        if cleartext && !detached && armored {
+        if options.cleartext && !options.detached && options.armored {
             // Use librnp's native cleartext signing so dash-escaping and
             // line-ending normalization follow the OpenPGP canonical rules
             // instead of being assembled by hand.
@@ -56,69 +54,48 @@ internal final class SigningService {
             messageData,
             using: material,
             passphrase: passphrase,
-            detached: detached,
-            armored: armored
+            detached: options.detached,
+            armored: options.armored
         )
 
-        if armored {
+        if options.armored {
             return String(data: signedData, encoding: .utf8) ?? ""
         } else {
             return signedData.base64EncodedString()
         }
     }
 
-    /// Streams signing directly between file paths via the backend, so the file is
-    /// not buffered in memory. librnp produces armored output as it writes.
-    nonisolated private static func performStreamingSigning(
-        inputPath: String,
-        outputPath: String,
-        using material: KeyringSigningMaterial,
-        passphrase: String,
-        detached: Bool,
-        armored: Bool
-    ) throws {
-        try material.signFile(
-            inputPath: inputPath,
-            outputPath: outputPath,
-            passphrase: passphrase,
-            detached: detached,
-            armored: armored
-        )
-    }
-
     nonisolated private static func signFile(
         _ file: URL,
         using material: KeyringSigningMaterial,
         passphrase: String,
-        detached: Bool,
-        outputURL: URL?,
-        armored: Bool,
+        options: FileSigningOptions,
         commitGate: FileCommitGate? = nil
     ) throws -> URL {
         let outputPath: URL
-        if let output = outputURL {
+        if let output = options.outputURL {
             outputPath = output
         } else {
-            let outputExtension = PGPFileExtensions.signedOutputExtension(detached: detached, armored: armored)
+            let outputExtension = PGPFileExtensions.signedOutputExtension(detached: options.detached, armored: options.armored)
             outputPath = file.appendingPathExtension(outputExtension)
         }
 
         try SecureScopedFileAccess.withSecurityScopedAccess(to: file) { inputScoped in
             try SecureScopedFileAccess.writeFileWithoutOverwriting(
                 finalOutput: outputPath,
-                scopedBy: outputURL,
+                scopedBy: options.outputURL,
                 overwrite: true,
-                canCommit: { commitGate?.isAuthorized ?? true }
-            ) { tempPath in
-                try performStreamingSigning(
-                    inputPath: inputScoped.path,
-                    outputPath: tempPath,
-                    using: material,
-                    passphrase: passphrase,
-                    detached: detached,
-                    armored: armored
-                )
-            }
+                canCommit: { commitGate?.isAuthorized ?? true },
+                write: { tempPath in
+                    try material.signFile(
+                        inputPath: inputScoped.path,
+                        outputPath: tempPath,
+                        passphrase: passphrase,
+                        detached: options.detached,
+                        armored: options.armored
+                    )
+                }
+            )
         }
         return outputPath
     }
@@ -153,9 +130,7 @@ internal final class SigningService {
             message,
             using: material,
             passphrase: passphrase,
-            cleartext: cleartext,
-            detached: detached,
-            armored: armored
+            options: MessageSigningOptions(cleartext: cleartext, detached: detached, armored: armored)
         )
     }
 
@@ -163,9 +138,7 @@ internal final class SigningService {
         message: String,
         using key: PGPKeyModel,
         passphrase: String,
-        cleartext: Bool = true,
-        detached: Bool = false,
-        armored: Bool = true
+        options: MessageSigningOptions
     ) async throws -> String {
         let material = try signingMaterial(for: key)
 
@@ -174,9 +147,7 @@ internal final class SigningService {
                 message,
                 using: material,
                 passphrase: passphrase,
-                cleartext: cleartext,
-                detached: detached,
-                armored: armored
+                options: options
             )
         }.value
     }
@@ -194,9 +165,7 @@ internal final class SigningService {
             file,
             using: material,
             passphrase: passphrase,
-            detached: detached,
-            outputURL: outputURL,
-            armored: armored
+            options: FileSigningOptions(detached: detached, outputURL: outputURL, armored: armored)
         )
     }
 
@@ -204,10 +173,8 @@ internal final class SigningService {
         file: URL,
         using key: PGPKeyModel,
         passphrase: String,
-        detached: Bool = true,
-        outputURL: URL? = nil,
-        armored: Bool = true,
-        commitGate: FileCommitGate? = nil
+        options: FileSigningOptions,
+        commitGate: FileCommitGate?
     ) async throws -> URL {
         let material = try signingMaterial(for: key)
 
@@ -216,14 +183,11 @@ internal final class SigningService {
                 file,
                 using: material,
                 passphrase: passphrase,
-                detached: detached,
-                outputURL: outputURL,
-                armored: armored,
+                options: options,
                 commitGate: commitGate
             )
         }.value
     }
-
 
     // MARK: - Verification facade
 

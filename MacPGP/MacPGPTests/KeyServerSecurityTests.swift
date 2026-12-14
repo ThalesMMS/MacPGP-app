@@ -7,9 +7,9 @@
 //
 
 import Foundation
-import Testing
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 /// Dedicated URL protocol mock so this suite never shares static state with
 /// `MockURLProtocol` used by `KeyServerServiceTests`.
@@ -17,8 +17,8 @@ final class KeyServerSecurityMockURLProtocol: URLProtocol {
     nonisolated(unsafe) static var requestCount = 0
     nonisolated(unsafe) static var responder: ((URLRequest) throws -> (HTTPURLResponse, Data))?
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         KeyServerSecurityMockURLProtocol.requestCount += 1
@@ -192,7 +192,7 @@ struct KeyServerSecurityTests {
         let service = makeService()
         KeyServerSecurityMockURLProtocol.responder = { request in
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, "info:1:0\n".data(using: .utf8)!)
+            return (response, Data("info:1:0\n".utf8))
         }
 
         _ = try await service.search(query: "test@example.com", on: secureServer())

@@ -1,8 +1,8 @@
 import Foundation
+@testable import MacPGP
 import RNPKit
 import Security
 import Testing
-@testable import MacPGP
 
 @Suite("KeychainManager Tests")
 struct KeychainManagerTests {
@@ -10,7 +10,7 @@ struct KeychainManagerTests {
 
     @Test("generated key passphrase is stored, retrieved, and deleted by canonical key")
     func generatedKeyPassphraseRoundTripsByCanonicalKey() throws {
-        let key = makeGeneratedKey()
+        let key = try makeGeneratedKey()
         let manager = makeManager()
         let passphrase = "KeychainTest-\(UUID().uuidString)"
 
@@ -30,7 +30,7 @@ struct KeychainManagerTests {
 
     @Test("legacy short key ID passphrase migrates to fingerprint on retrieval")
     func legacyShortKeyIDPassphraseMigratesToFingerprint() throws {
-        let key = makeGeneratedKey()
+        let key = try makeGeneratedKey()
         let manager = makeManager()
         let passphrase = "LegacyKeychainTest-\(UUID().uuidString)"
 
@@ -185,12 +185,12 @@ struct KeychainManagerTests {
         #expect(secItem.lastWrittenAccessibility == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
     }
 
-    private func makeGeneratedKey() -> PGPKeyModel {
+    private func makeGeneratedKey() throws -> PGPKeyModel {
         let generator = KeyGenerator()
         generator.keyAlgorithm = .RSA
         generator.keyBitsLength = 2048
 
-        let key = try! generator.generate(
+        let key = try generator.generate(
             for: "keychain-manager-\(UUID().uuidString)@example.com",
             passphrase: "TestPassword123!"
         )

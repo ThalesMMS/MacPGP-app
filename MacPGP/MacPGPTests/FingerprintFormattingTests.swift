@@ -3,15 +3,15 @@
 //  MacPGPTests
 //
 
-import Testing
 @testable import MacPGP
+import Testing
 
 @Suite("Fingerprint Formatting Tests")
 struct FingerprintFormattingTests {
 
     @Test("Empty fingerprint formats as empty")
     func testEmptyFingerprintFormatsAsEmpty() {
-        #expect("".formattedAsFingerprint() == "")
+        #expect("".formattedAsFingerprint().isEmpty)
     }
 
     @Test("Short fingerprint formats without trailing space")

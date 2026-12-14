@@ -5,10 +5,10 @@
 //  Created by auto-claude on 04/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @Suite("KeyGenerationService Tests")
 struct KeyGenerationServiceTests {
@@ -356,7 +356,7 @@ struct KeyGenerationServiceTests {
 
         #expect(key.publicKey != nil)
         #expect(key.secretKey != nil)
-        #expect(progressValues.count > 0)
+        #expect(!progressValues.isEmpty)
         #expect(progressValues.contains(0.1))
         #expect(progressValues.contains(1.0))
     }

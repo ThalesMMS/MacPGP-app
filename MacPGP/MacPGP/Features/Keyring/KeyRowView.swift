@@ -78,7 +78,6 @@ struct KeyRowView: View {
             .foregroundStyle(key.isSecretKey ? .orange : .secondary)
             .frame(width: 32)
     }
-
 }
 
 #if DEBUG

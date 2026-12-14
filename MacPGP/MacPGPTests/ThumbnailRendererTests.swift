@@ -1,6 +1,6 @@
 import AppKit
-import Testing
 @testable import MacPGP
+import Testing
 
 @MainActor
 @Suite("ThumbnailRenderer Tests")

@@ -5,6 +5,6 @@ import Foundation
 public nonisolated func fuzzOneInput(_ bytes: UnsafePointer<UInt8>, _ count: Int) -> CInt {
     let input = Data(bytes: bytes, count: count)
     _ = OpenPGPPacketParser.extractIssuer(from: input)
-    _ = PGPArmorDetector.normalizedArmoredText(from: String(decoding: input, as: UTF8.self))
+    _ = PGPArmorDetector.normalizedArmoredText(from: String(decoding: input, as: Unicode.UTF8.self))
     return 0
 }

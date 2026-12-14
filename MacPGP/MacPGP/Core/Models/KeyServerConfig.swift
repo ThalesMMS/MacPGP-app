@@ -1,10 +1,10 @@
 import Foundation
 
 nonisolated enum KeyServerProtocol: String, Codable {
-    case hkp = "hkp"
-    case hkps = "hkps"
-    case http = "http"
-    case https = "https"
+    case hkp
+    case hkps
+    case http
+    case https
 
     var displayName: String {
         switch self {

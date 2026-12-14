@@ -8,9 +8,9 @@
 //
 
 import Foundation
+@testable import MacPGP
 import Security
 import Testing
-@testable import MacPGP
 
 /// Records calls and lets a test choose the status returned for each Keychain op.
 private final class FakeSecItemClient: SecItemClient, @unchecked Sendable {

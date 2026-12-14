@@ -8,10 +8,10 @@
 //  request-building/URL-loading layer via a capturing URLProtocol.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 /// Captures the outgoing request and returns a fixture, so tests can assert the
 /// real (mapped) scheme/port that URLSession is asked to load.
@@ -39,8 +39,8 @@ final class CapturingURLProtocol: URLProtocol {
         lock.lock(); _lastRequestURL = url; lock.unlock()
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         Self.recordRequest(request.url)

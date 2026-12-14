@@ -5,10 +5,10 @@
 //  Created by auto-claude on 04/02/26.
 //
 
-import Testing
 import Foundation
-import RNPKit
 @testable import MacPGP
+import RNPKit
+import Testing
 
 @MainActor
 @Suite("Sign/Verify Integration Tests")
@@ -16,24 +16,36 @@ struct SignVerifyIntegrationTests {
 
     // MARK: - Test Helpers
 
-    func createTestKeyPair(email: String, passphrase: String) -> PGPKeyModel {
+    func createTestKeyPair(email: String, passphrase: String) throws -> PGPKeyModel {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048
-        let key = try! keyGen.generate(for: email, passphrase: passphrase)
+        let key = try keyGen.generate(for: email, passphrase: passphrase)
         return PGPKeyModel(from: key)
     }
 
-    func setupIntegrationEnvironment() -> (keyring: KeyringService, signing: SigningService, alice: PGPKeyModel, bob: PGPKeyModel) {
+    private struct Environment {
+        let keyring: KeyringService
+        let signing: SigningService
+        let alice: PGPKeyModel
+        let bob: PGPKeyModel
+    }
+
+    private func setupIntegrationEnvironment() throws -> Environment {
         let keyring = KeyringService()
         let signing = SigningService(keyringService: keyring)
 
-        let alice = createTestKeyPair(email: "alice@test.local", passphrase: "alice-secret-pass")
-        let bob = createTestKeyPair(email: "bob@test.local", passphrase: "bob-secret-pass")
+        let alice = try createTestKeyPair(email: "alice@test.local", passphrase: "alice-secret-pass")
+        let bob = try createTestKeyPair(email: "bob@test.local", passphrase: "bob-secret-pass")
 
         try? keyring.addKey(alice.rawKey)
         try? keyring.addKey(bob.rawKey)
 
-        return (keyring, signing, alice, bob)
+        return Environment(
+            keyring: keyring,
+            signing: signing,
+            alice: alice,
+            bob: bob
+        )
     }
 
     func cleanupKeys(keyring: KeyringService, keys: [PGPKeyModel]) {
@@ -46,25 +58,25 @@ struct SignVerifyIntegrationTests {
     /// which normalizes line endings and ends with a line ending (see #138). This
     /// compares content integrity independent of the trailing line ending / CRLF.
     func canonicalCleartext(_ text: String?) -> String? {
-        guard var t = text else { return nil }
-        t = t.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        while t.hasSuffix("\n") { t.removeLast() }
-        return t
+        guard var normalized = text else { return nil }
+        normalized = normalized.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        while normalized.hasSuffix("\n") { normalized.removeLast() }
+        return normalized
     }
 
     // MARK: - Cleartext Message Round-Trip Tests
 
     @Test("Alice signs cleartext message, Bob verifies successfully")
     func testBasicCleartextMessageRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Hello Bob, this is a signed message from Alice!"
 
         // Alice signs message
-        let signedMessage = try signing.sign(
+        let signedMessage = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: true,
             detached: false,
@@ -78,66 +90,66 @@ struct SignVerifyIntegrationTests {
         #expect(signedMessage.contains(originalMessage))
 
         // Bob verifies the signature
-        let result = try signing.verify(message: signedMessage)
+        let result = try env.signing.verify(message: signedMessage)
 
         #expect(result.isValid)
         #expect(result.message == "Signature is valid")
         #expect(canonicalCleartext(result.originalMessage) == canonicalCleartext(originalMessage))
         #expect(result.signerKey != nil)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Round-trip with special characters and emoji")
     func testCleartextMessageWithUnicode() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Test with emoji 🔐🚀💻 and special chars: !@#$%^&*()"
 
-        let signed = try signing.sign(
+        let signed = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: true
         )
 
-        let verified = try signing.verify(message: signed)
+        let verified = try env.signing.verify(message: signed)
 
         #expect(verified.isValid)
         #expect(canonicalCleartext(verified.originalMessage) == canonicalCleartext(originalMessage))
         #expect(verified.signerKey != nil)
-        #expect(verified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(verified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Round-trip with long message")
     func testLongCleartextMessageRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         // Many lines (no trailing whitespace) so the canonical cleartext rules
         // round-trip; trailing whitespace is stripped per spec and is covered
         // separately in CleartextSignatureTests.
         let originalMessage = Array(repeating: "This is a long line that should still sign and verify correctly.", count: 100).joined(separator: "\n")
 
-        let signed = try signing.sign(
+        let signed = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: true
         )
 
-        let verified = try signing.verify(message: signed)
+        let verified = try env.signing.verify(message: signed)
 
         #expect(verified.isValid)
         #expect(canonicalCleartext(verified.originalMessage) == canonicalCleartext(originalMessage))
         #expect(verified.signerKey != nil)
-        #expect(verified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(verified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Round-trip with multiline message")
     func testMultilineCleartextMessageRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = """
         First line of the message.
@@ -147,33 +159,33 @@ struct SignVerifyIntegrationTests {
         Fifth line after an empty line.
         """
 
-        let signed = try signing.sign(
+        let signed = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: true
         )
 
-        let verified = try signing.verify(message: signed)
+        let verified = try env.signing.verify(message: signed)
 
         #expect(verified.isValid)
         #expect(canonicalCleartext(verified.originalMessage) == canonicalCleartext(originalMessage))
         #expect(verified.signerKey != nil)
-        #expect(verified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(verified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     // MARK: - Inline Signature Round-Trip Tests
 
     @Test("Inline signature round-trip for message")
     func testInlineSignatureMessageRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "This is an inline signed message"
 
-        let signed = try signing.sign(
+        let signed = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: false,
@@ -184,47 +196,47 @@ struct SignVerifyIntegrationTests {
         #expect(signed.contains("-----END PGP MESSAGE-----"))
         #expect(!signed.contains(originalMessage))
 
-        let verified = try signing.verify(message: signed)
+        let verified = try env.signing.verify(message: signed)
 
         #expect(verified.isValid)
         #expect(verified.signerKey != nil)
-        #expect(verified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(verified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Inline signature with binary data")
     func testInlineSignatureDataRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalData = Data([0x00, 0x01, 0x02, 0xFF, 0xFE, 0xFD, 0x7F, 0x80])
 
-        let signed = try signing.sign(
+        let signed = try env.signing.sign(
             data: originalData,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: false,
             armored: false
         )
 
-        let verified = try signing.verify(data: signed)
+        let verified = try env.signing.verify(data: signed)
 
         #expect(verified.isValid)
         #expect(verified.signerKey != nil)
-        #expect(verified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(verified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     // MARK: - Detached Signature Round-Trip Tests
 
     @Test("Detached signature round-trip for message")
     func testDetachedSignatureMessageRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Message with detached signature"
 
-        let signature = try signing.sign(
+        let signature = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: true,
@@ -234,23 +246,23 @@ struct SignVerifyIntegrationTests {
         #expect(signature.contains("-----BEGIN PGP SIGNATURE-----"))
         #expect(!signature.contains(originalMessage))
 
-        let verified = try signing.verify(message: originalMessage, signature: signature)
+        let verified = try env.signing.verify(message: originalMessage, signature: signature)
 
         #expect(verified.isValid)
         #expect(verified.signerKey != nil)
-        #expect(verified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(verified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Detached signature round-trip for data")
     func testDetachedSignatureDataRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
-        let originalData = "Detached signature test data".data(using: .utf8)!
+        let originalData = Data("Detached signature test data".utf8)
 
-        let signature = try signing.sign(
+        let signature = try env.signing.sign(
             data: originalData,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: true,
             armored: false
@@ -259,17 +271,17 @@ struct SignVerifyIntegrationTests {
         #expect(!signature.isEmpty)
         #expect(signature != originalData)
 
-        let verified = try signing.verify(data: originalData, signature: signature)
+        let verified = try env.signing.verify(data: originalData, signature: signature)
 
         #expect(verified.isValid)
         #expect(verified.signerKey != nil)
-        #expect(verified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(verified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Detached signature with large data")
     func testDetachedSignatureLargeData() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         // Create 1MB of random data
         var originalData = Data(count: 1024 * 1024)
@@ -279,27 +291,27 @@ struct SignVerifyIntegrationTests {
             }
         }
 
-        let signature = try signing.sign(
+        let signature = try env.signing.sign(
             data: originalData,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: true,
             armored: false
         )
 
-        let verified = try signing.verify(data: originalData, signature: signature)
+        let verified = try env.signing.verify(data: originalData, signature: signature)
 
         #expect(verified.isValid)
         #expect(verified.signerKey != nil)
-        #expect(verified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(verified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     // MARK: - File Round-Trip Tests
 
     @Test("File signing and verification with detached signature")
     func testFileDetachedSignatureRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("sign-verify-test-\(UUID().uuidString).txt")
@@ -311,9 +323,9 @@ struct SignVerifyIntegrationTests {
         }
 
         // Sign file
-        let signatureFile = try signing.sign(
+        let signatureFile = try env.signing.sign(
             file: originalFile,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: true,
             armored: true
@@ -329,18 +341,18 @@ struct SignVerifyIntegrationTests {
         #expect(signatureContent.contains("-----BEGIN PGP SIGNATURE-----"))
 
         // Verify file
-        let result = try signing.verify(file: originalFile, signatureFile: signatureFile)
+        let result = try env.signing.verify(file: originalFile, signatureFile: signatureFile)
 
         #expect(result.isValid)
         #expect(result.message == "Signature is valid")
         #expect(result.signerKey != nil)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("File signing with inline signature")
     func testFileInlineSignatureRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("inline-sign-test-\(UUID().uuidString).txt")
@@ -351,9 +363,9 @@ struct SignVerifyIntegrationTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let signedFile = try signing.sign(
+        let signedFile = try env.signing.sign(
             file: originalFile,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: false,
             armored: true
@@ -364,17 +376,17 @@ struct SignVerifyIntegrationTests {
 
         #expect(FileManager.default.fileExists(atPath: signedFile.path))
 
-        let result = try signing.verify(file: signedFile)
+        let result = try env.signing.verify(file: signedFile)
 
         #expect(result.isValid)
         #expect(result.signerKey != nil)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Binary file round-trip with detached signature")
     func testBinaryFileRoundTrip() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let originalFile = tempDir.appendingPathComponent("binary-sign-test-\(UUID().uuidString).bin")
@@ -392,9 +404,9 @@ struct SignVerifyIntegrationTests {
             try? FileManager.default.removeItem(at: originalFile)
         }
 
-        let signatureFile = try signing.sign(
+        let signatureFile = try env.signing.sign(
             file: originalFile,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: true,
             armored: false
@@ -405,25 +417,27 @@ struct SignVerifyIntegrationTests {
 
         #expect(signatureFile.pathExtension == "sig")
 
-        let result = try signing.verify(file: originalFile, signatureFile: signatureFile)
+        let result = try env.signing.verify(file: originalFile, signatureFile: signatureFile)
 
         #expect(result.isValid)
         #expect(result.signerKey != nil)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
+}
 
+extension SignVerifyIntegrationTests {
     // MARK: - Error Cases
 
     @Test("Tampered cleartext message fails verification")
     func testTamperedCleartextMessageFailsVerification() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Original message"
 
-        let signed = try signing.sign(
+        let signed = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: true
         )
@@ -431,37 +445,37 @@ struct SignVerifyIntegrationTests {
         // Tamper with the message
         let tampered = signed.replacingOccurrences(of: "Original message", with: "Tampered message")
 
-        let result = try signing.verify(message: tampered)
+        let result = try env.signing.verify(message: tampered)
 
         #expect(!result.isValid)
     }
 
     @Test("Tampered detached signature fails verification")
     func testTamperedDetachedSignatureFailsVerification() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Original data"
         let tamperedMessage = "Tampered data"
 
-        let signature = try signing.sign(
+        let signature = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: true,
             armored: true
         )
 
-        let result = try signing.verify(message: tamperedMessage, signature: signature)
+        let result = try env.signing.verify(message: tamperedMessage, signature: signature)
 
         #expect(!result.isValid)
     }
 
     @Test("Tampered file fails verification")
     func testTamperedFileFailsVerification() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let tempDir = FileManager.default.temporaryDirectory
         let testFile = tempDir.appendingPathComponent("tamper-test-\(UUID().uuidString).txt")
@@ -472,9 +486,9 @@ struct SignVerifyIntegrationTests {
             try? FileManager.default.removeItem(at: testFile)
         }
 
-        let signatureFile = try signing.sign(
+        let signatureFile = try env.signing.sign(
             file: testFile,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             detached: true,
             armored: true
@@ -487,19 +501,19 @@ struct SignVerifyIntegrationTests {
         let tamperedContent = "Tampered file content"
         try tamperedContent.write(to: testFile, atomically: true, encoding: .utf8)
 
-        let result = try signing.verify(file: testFile, signatureFile: signatureFile)
+        let result = try env.signing.verify(file: testFile, signatureFile: signatureFile)
 
         #expect(!result.isValid)
     }
 
     @Test("Unsigned message fails verification")
     func testUnsignedMessageFailsVerification() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let unsignedMessage = "This is just plain text, not signed"
 
-        let result = try signing.verify(message: unsignedMessage)
+        let result = try env.signing.verify(message: unsignedMessage)
 
         #expect(!result.isValid)
     }
@@ -509,7 +523,7 @@ struct SignVerifyIntegrationTests {
         let keyring = KeyringService()
         let signing = SigningService(keyringService: keyring)
 
-        let alice = createTestKeyPair(email: "alice@test.local", passphrase: "alice-secret-pass")
+        let alice = try createTestKeyPair(email: "alice@test.local", passphrase: "alice-secret-pass")
 
         // Add alice to keyring temporarily for signing
         try keyring.addKey(alice.rawKey)
@@ -543,15 +557,15 @@ struct SignVerifyIntegrationTests {
 
     @Test("Round-trip comparison: armored vs binary detached signatures")
     func testArmoredVsBinaryDetachedSignature() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let originalMessage = "Testing armored vs binary signature format"
 
         // Sign with armored signature
-        let armoredSignature = try signing.sign(
+        let armoredSignature = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: true,
@@ -560,9 +574,9 @@ struct SignVerifyIntegrationTests {
         #expect(armoredSignature.contains("-----BEGIN PGP SIGNATURE-----"))
 
         // Sign with binary signature
-        let binarySignature = try signing.sign(
+        let binarySignature = try env.signing.sign(
             message: originalMessage,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: true,
@@ -571,15 +585,15 @@ struct SignVerifyIntegrationTests {
         #expect(!binarySignature.contains("-----BEGIN PGP SIGNATURE-----"))
 
         // Both should verify successfully
-        let armoredVerified = try signing.verify(message: originalMessage, signature: armoredSignature)
+        let armoredVerified = try env.signing.verify(message: originalMessage, signature: armoredSignature)
         #expect(armoredVerified.isValid)
         #expect(armoredVerified.signerKey != nil)
-        #expect(armoredVerified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(armoredVerified.signerKey?.fingerprint == env.alice.fingerprint)
 
-        let binaryVerified = try signing.verify(message: originalMessage, signature: binarySignature)
+        let binaryVerified = try env.signing.verify(message: originalMessage, signature: binarySignature)
         #expect(binaryVerified.isValid)
         #expect(binaryVerified.signerKey != nil)
-        #expect(binaryVerified.signerKey?.fingerprint == alice.fingerprint)
+        #expect(binaryVerified.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     // MARK: - End-to-End Workflow Test
@@ -591,7 +605,7 @@ struct SignVerifyIntegrationTests {
         let signing = SigningService(keyringService: keyring)
 
         // Step 1: Generate key for signer
-        let signer = createTestKeyPair(email: "signer@example.com", passphrase: "signer123")
+        let signer = try createTestKeyPair(email: "signer@example.com", passphrase: "signer123")
 
         // Step 2: Add key to keyring
         try keyring.addKey(signer.rawKey)
@@ -641,7 +655,7 @@ struct SignVerifyIntegrationTests {
         let signing = SigningService(keyringService: keyring)
 
         // Alice generates her keypair
-        let alice = createTestKeyPair(email: "alice@example.com", passphrase: "alice-pass")
+        let alice = try createTestKeyPair(email: "alice@example.com", passphrase: "alice-pass")
 
         // Alice adds her key to her keyring
         try keyring.addKey(alice.rawKey)
@@ -674,95 +688,95 @@ struct SignVerifyIntegrationTests {
 
     @Test("Signer attribution works when signer key is available")
     func testSignerAttributionWithSignerKeyPresent() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let message = "Signer attribution with public-only verification key"
-        let signedMessage = try signing.sign(
+        let signedMessage = try env.signing.sign(
             message: message,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: true
         )
 
-        let result = try signing.verify(message: signedMessage)
+        let result = try env.signing.verify(message: signedMessage)
 
         #expect(result.isValid)
         #expect(canonicalCleartext(result.originalMessage) == canonicalCleartext(message))
         #expect(result.signerKey != nil)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Detached armored signature resolves signer attribution through dearmoring")
     func testDetachedArmoredSignatureSignerAttribution() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let message = "Armored detached signer attribution"
-        let signature = try signing.sign(
+        let signature = try env.signing.sign(
             message: message,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: true,
             armored: true
         )
 
-        let result = try signing.verify(message: message, signature: signature)
+        let result = try env.signing.verify(message: message, signature: signature)
 
         #expect(result.isValid)
         #expect(result.signerKey != nil)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Detached binary signature resolves signer attribution from raw packet data")
     func testDetachedBinarySignatureSignerAttribution() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let message = "Binary detached signer attribution"
-        let signature = try signing.sign(
+        let signature = try env.signing.sign(
             message: message,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: true,
             armored: false
         )
 
-        let result = try signing.verify(message: message, signature: signature)
+        let result = try env.signing.verify(message: message, signature: signature)
 
         #expect(result.isValid)
         #expect(result.signerKey != nil)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("VerificationResult exposes signerKeyID from resolved signer")
     func testVerificationResultSignerKeyIDProperty() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
-        let signedMessage = try signing.sign(
+        let signedMessage = try env.signing.sign(
             message: "Signer key ID property",
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: true
         )
 
-        let result = try signing.verify(message: signedMessage)
+        let result = try env.signing.verify(message: signedMessage)
 
         #expect(result.isValid)
-        #expect(result.signerKeyID == alice.shortKeyID)
+        #expect(result.signerKeyID == env.alice.shortKeyID)
     }
 
     @Test("extractIssuerKeyID reads signer key ID from armored signature data")
     func testExtractIssuerKeyIDFromArmoredSignatureData() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
-        let signature = try signing.sign(
+        let signature = try env.signing.sign(
             message: "Issuer key ID extraction",
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: true,
@@ -771,51 +785,51 @@ struct SignVerifyIntegrationTests {
 
         let issuer = OpenPGPPacketParser.extractIssuer(from: Data(signature.utf8))
 
-        #expect(issuer?.keyID == alice.shortKeyID)
+        #expect(issuer?.keyID == env.alice.shortKeyID)
         // librnp also writes the Issuer Fingerprint subpacket (#181).
-        #expect(issuer?.fingerprint == alice.fingerprint)
-        #expect(issuer?.preferredIdentifier == alice.fingerprint)
+        #expect(issuer?.fingerprint == env.alice.fingerprint)
+        #expect(issuer?.preferredIdentifier == env.alice.fingerprint)
     }
 
     @Test("Signer key ID extraction drives detached signature attribution")
     func testSignerKeyIDExtractionFromDetachedSignature() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
         let message = "Detached signer key ID extraction"
-        let signature = try signing.sign(
+        let signature = try env.signing.sign(
             message: message,
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: false,
             detached: true,
             armored: true
         )
 
-        let result = try signing.verify(message: message, signature: signature)
+        let result = try env.signing.verify(message: message, signature: signature)
 
         #expect(result.isValid)
-        #expect(result.signerKeyID == alice.shortKeyID)
-        #expect(result.signerKey?.fingerprint == alice.fingerprint)
+        #expect(result.signerKeyID == env.alice.shortKeyID)
+        #expect(result.signerKey?.fingerprint == env.alice.fingerprint)
     }
 
     @Test("Verification result carries signer display name when signer is known")
     func testSignerDisplayNameInVerificationResult() throws {
-        let (keyring, signing, alice, bob) = setupIntegrationEnvironment()
-        defer { cleanupKeys(keyring: keyring, keys: [alice, bob]) }
+        let env = try setupIntegrationEnvironment()
+        defer { cleanupKeys(keyring: env.keyring, keys: [env.alice, env.bob]) }
 
-        let signedMessage = try signing.sign(
+        let signedMessage = try env.signing.sign(
             message: "Known signer display name",
-            using: alice,
+            using: env.alice,
             passphrase: "alice-secret-pass",
             cleartext: true
         )
 
-        let result = try signing.verify(message: signedMessage)
+        let result = try env.signing.verify(message: signedMessage)
 
         #expect(result.isValid)
-        #expect(result.signerKey?.displayName == alice.displayName)
-        #expect(result.signerKey?.email == alice.email)
+        #expect(result.signerKey?.displayName == env.alice.displayName)
+        #expect(result.signerKey?.email == env.alice.email)
     }
 
     @Test("Unknown signer remains unattributed with current verification behavior")
@@ -823,8 +837,8 @@ struct SignVerifyIntegrationTests {
         let keyring = KeyringService()
         let signing = SigningService(keyringService: keyring)
 
-        let alice = createTestKeyPair(email: "alice-unknown@test.local", passphrase: "alice-secret-pass")
-        let bob = createTestKeyPair(email: "bob-only@test.local", passphrase: "bob-secret-pass")
+        let alice = try createTestKeyPair(email: "alice-unknown@test.local", passphrase: "alice-secret-pass")
+        let bob = try createTestKeyPair(email: "bob-only@test.local", passphrase: "bob-secret-pass")
 
         try keyring.addKey(alice.rawKey)
         let signedMessage = try signing.sign(

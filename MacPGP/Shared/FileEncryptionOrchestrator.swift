@@ -5,7 +5,7 @@ nonisolated enum FileEncryptionOrchestrator {
         input: URL,
         output: URL,
         material: KeyringEncryptionMaterial,
-        passphrase: String?,
+        passphrase: String? = nil,
         armored: Bool,
         scopedBy outputScope: URL?,
         overwriteExistingOutput: Bool = false,
