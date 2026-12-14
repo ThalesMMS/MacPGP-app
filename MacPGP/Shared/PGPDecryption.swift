@@ -25,6 +25,8 @@ nonisolated enum PGPDecryption {
             )
         } catch RNPError.invalidPassphrase {
             throw OperationError.invalidPassphrase
+        } catch RNPError.missingIntegrityProtection {
+            throw OperationError.integrityProtectionMissing
         } catch {
             throw OperationError.decryptionFailed(underlying: error)
         }
@@ -50,6 +52,9 @@ nonisolated enum PGPDecryption {
             } catch OperationError.invalidPassphrase {
                 sawInvalidPassphrase = true
                 lastError = OperationError.invalidPassphrase
+            } catch OperationError.integrityProtectionMissing {
+                // The key matched and decrypted; the message itself is unsafe.
+                throw OperationError.integrityProtectionMissing
             } catch {
                 lastError = error
             }

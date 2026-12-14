@@ -753,3 +753,12 @@
 "verification.marked_verified_format" = "La clé \"%1$@\" a été marquée comme vérifiée à l'aide de %2$@.";
 "verification.signed_on_relative_format" = "le %@";
 "verify.signed_on_format" = "Signé le %@";
+"error.keyring_not_loaded" = "Le trousseau n'a pas pu être chargé : les modifications sont bloquées pour protéger les clés enregistrées sur le disque. Rechargez d'abord le trousseau.";
+"keyring.load_failed_title" = "Impossible de charger le trousseau";
+"keyring.load_failed_message" = "Certaines clés peuvent manquer dans cette liste, mais elles sont toujours sur le disque. Les modifications sont bloquées jusqu'à ce que le trousseau se charge correctement.";
+"keyring.load_failed_retry" = "Réessayer";
+"success.key_up_to_date" = "La clé est déjà à jour avec %@";
+"error.integrity_protection_missing.description" = "Ce message n'a pas de protection d'intégrité : MacPGP a refusé de le déchiffrer.";
+"error.integrity_protection_missing.recovery" = "Demandez à l'expéditeur de le chiffrer à nouveau avec une application OpenPGP récente.";
+"error.integrity_protection_missing.reason" = "Le message a été chiffré sans protection MDC ni AEAD : il a pu être modifié sans que cela soit détecté.";
+"error.ambiguous_key_id.description" = "Le résultat sélectionné n'a qu'un identifiant de clé court, que d'autres clés peuvent partager : il n'a donc pas été importé.";

@@ -240,6 +240,14 @@ public struct Key: Hashable, Sendable {
             passphraseForKey: passphraseForKey
         )
     }
+
+    /// Returns this key with `other`'s packets merged in, the way librnp merges
+    /// an import into an existing key: new signatures (revocations, expiration
+    /// updates), user IDs and subkeys are added, and secret material from either
+    /// side is kept. Both keys must have the same primary fingerprint.
+    public func merging(_ other: Key) throws -> Key {
+        try RNPBackend.mergeKey(self, with: other)
+    }
 }
 
 public enum PGPArmorType: String, Sendable {
@@ -253,6 +261,9 @@ public enum PGPArmorType: String, Sendable {
 public struct ProtectionInfo: Hashable, Sendable {
     public let mode: String?
     public let cipher: String?
+    /// True only when MDC or AEAD protection was present and verified, which
+    /// requires the message to have been decrypted.
+    public let isIntegrityVerified: Bool
 }
 
 /// Signature verification metadata returned by RNP.
@@ -341,4 +352,6 @@ public enum RNPError: Error, Equatable {
     case missingDecryptedOutput
     case missingSigningKey
     case invalidPassphrase
+    /// The message decrypted, but it carries no MDC/AEAD integrity protection.
+    case missingIntegrityProtection
 }

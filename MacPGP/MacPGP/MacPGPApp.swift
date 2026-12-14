@@ -31,6 +31,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// MacPGP is a single-window app: closing the main window quits it (App Review Guideline 4).
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
     /// Handles files opened from extensions or Finder
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !urls.isEmpty else { return }

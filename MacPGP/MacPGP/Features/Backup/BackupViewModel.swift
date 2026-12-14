@@ -104,7 +104,7 @@ final class BackupViewModel: SensitiveSessionState {
             let fingerprints = keysToBackup.map { $0.fingerprint }
             progress = 0.4
 
-            // KDF (PBKDF2), AES-GCM, JSON serialization, and the file write all
+            // KDF (Argon2id), AES-GCM, JSON serialization, and the file write all
             // run off the MainActor.
             let finalData = try await worker.makePayload(
                 exportedData: exportedData,

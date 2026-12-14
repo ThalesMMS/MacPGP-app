@@ -8,6 +8,20 @@
 import Foundation
 import RNPKit
 
+/// The signer identity carried in a signature's subpackets.
+nonisolated struct SignatureIssuer: Equatable {
+    /// From the Issuer Fingerprint subpacket (type 33), uppercase hex.
+    let fingerprint: String?
+    /// From the Issuer Key ID subpacket (type 16), or derived from `fingerprint`.
+    let keyID: String?
+
+    /// The full fingerprint when present: it identifies the signer reliably,
+    /// unlike the 64-bit key ID.
+    var preferredIdentifier: String? {
+        fingerprint ?? keyID
+    }
+}
+
 nonisolated internal enum OpenPGPPacketParser {
 
     /// Extracts the issuer (signer's) 8-byte key ID from a PGP signature if present.
@@ -16,6 +30,13 @@ nonisolated internal enum OpenPGPPacketParser {
     /// - Parameter signatureData: Armored or raw signature data to inspect.
     /// - Returns: A 16-character uppercase hex string representing the 8-byte issuer key ID if found, `nil` otherwise.
     static func extractIssuerKeyID(from signatureData: Data) -> String? {
+        extractIssuer(from: signatureData)?.keyID
+    }
+
+    /// Extracts the issuer of the first signature packet in `signatureData`
+    /// (armored or binary). Reads v4 and v6 (RFC 9580) signatures and both the
+    /// Issuer Fingerprint (type 33) and Issuer Key ID (type 16) subpackets.
+    static func extractIssuer(from signatureData: Data) -> SignatureIssuer? {
         let packetData: Data
         if let armoredString = String(data: signatureData, encoding: .utf8),
            let normalizedArmoredString = PGPArmorDetector.normalizedArmoredText(from: armoredString) {
@@ -40,88 +61,124 @@ nonisolated internal enum OpenPGPPacketParser {
             }
 
             if packet.tag == 2 {
-                return extractIssuerKeyID(fromSignaturePacketBody: Array(bytes[packet.bodyRange]))
+                return extractIssuer(fromSignaturePacketBody: Array(bytes[packet.bodyRange]))
             }
         }
 
         return nil
     }
 
-    private static func extractIssuerKeyID(fromSignaturePacketBody packetBody: [UInt8]) -> String? {
-        guard packetBody.count >= 6 else {
-            return nil
+    private static func extractIssuer(fromSignaturePacketBody packetBody: [UInt8]) -> SignatureIssuer? {
+        // v4: version, type, public-key algorithm, hash algorithm, then 2-octet
+        // subpacket area lengths. v6 (RFC 9580) uses 4-octet lengths.
+        let lengthFieldSize: Int
+        switch packetBody.first {
+        case 4: lengthFieldSize = 2
+        case 6: lengthFieldSize = 4
+        default: return nil
         }
 
-        guard packetBody[0] == 4 else {
+        let hashedLengthOffset = 4
+        guard let hashedSubpacketLength = readScalar(packetBody, at: hashedLengthOffset, size: lengthFieldSize) else {
             return nil
         }
-
-        let hashedSubpacketLength = (Int(packetBody[4]) << 8) | Int(packetBody[5])
-        let hashedSubpacketStart = 6
+        let hashedSubpacketStart = hashedLengthOffset + lengthFieldSize
         let hashedSubpacketEnd = hashedSubpacketStart + hashedSubpacketLength
 
-        guard hashedSubpacketEnd + 2 <= packetBody.count else {
+        guard hashedSubpacketEnd + lengthFieldSize <= packetBody.count else {
             return nil
         }
 
-        if let issuerKeyID = extractIssuerKeyID(
-            fromSubpacketsIn: packetBody,
-            range: hashedSubpacketStart..<hashedSubpacketEnd
-        ) {
-            return issuerKeyID
+        var issuer = IssuerSubpackets()
+        issuer.scan(packetBody, range: hashedSubpacketStart..<hashedSubpacketEnd)
+
+        if let unhashedSubpacketLength = readScalar(packetBody, at: hashedSubpacketEnd, size: lengthFieldSize) {
+            let unhashedSubpacketStart = hashedSubpacketEnd + lengthFieldSize
+            let unhashedSubpacketEnd = unhashedSubpacketStart + unhashedSubpacketLength
+            if unhashedSubpacketEnd <= packetBody.count {
+                issuer.scan(packetBody, range: unhashedSubpacketStart..<unhashedSubpacketEnd)
+            }
         }
 
-        let unhashedLengthOffset = hashedSubpacketEnd
-        let unhashedSubpacketLength = (Int(packetBody[unhashedLengthOffset]) << 8) | Int(packetBody[unhashedLengthOffset + 1])
-        let unhashedSubpacketStart = unhashedLengthOffset + 2
-        let unhashedSubpacketEnd = unhashedSubpacketStart + unhashedSubpacketLength
-
-        guard unhashedSubpacketEnd <= packetBody.count else {
-            return nil
-        }
-
-        return extractIssuerKeyID(
-            fromSubpacketsIn: packetBody,
-            range: unhashedSubpacketStart..<unhashedSubpacketEnd
-        )
+        return issuer.result
     }
 
-    private static func extractIssuerKeyID(fromSubpacketsIn bytes: [UInt8], range: Range<Int>) -> String? {
-        var offset = range.lowerBound
+    /// Collects the first Issuer Key ID and Issuer Fingerprint subpackets seen.
+    nonisolated private struct IssuerSubpackets {
+        var keyID: String?
+        var fingerprint: String?
+        /// Where the key ID sits inside the fingerprint for its key version: the
+        /// low 64 bits for v4, the high 64 bits for v5/v6.
+        var keyIDFromFingerprint: String?
 
-        while offset < range.upperBound {
-            guard let (subpacketLength, lengthFieldSize) = readSubpacketLength(
-                in: bytes,
-                offset: offset,
-                upperBound: range.upperBound
-            ) else {
-                return nil
-            }
-
-            offset += lengthFieldSize
-
-            guard subpacketLength > 0, offset + subpacketLength <= range.upperBound else {
-                return nil
-            }
-
-            let type = bytes[offset] & 0x7F
-            let bodyStart = offset + 1
-            let bodyLength = subpacketLength - 1
-
-            if type == 16 {
-                guard bodyLength == 8, bodyStart + bodyLength <= range.upperBound else {
-                    return nil
-                }
-
-                return bytes[bodyStart..<bodyStart + bodyLength]
-                    .map { String(format: "%02X", $0) }
-                    .joined()
-            }
-
-            offset += subpacketLength
+        var result: SignatureIssuer? {
+            let resolvedKeyID = keyID ?? keyIDFromFingerprint
+            guard fingerprint != nil || resolvedKeyID != nil else { return nil }
+            return SignatureIssuer(fingerprint: fingerprint, keyID: resolvedKeyID)
         }
 
-        return nil
+        /// Stops at the first malformed subpacket, keeping what was found before it.
+        mutating func scan(_ bytes: [UInt8], range: Range<Int>) {
+            var offset = range.lowerBound
+
+            while offset < range.upperBound {
+                guard let (subpacketLength, lengthFieldSize) = OpenPGPPacketParser.readSubpacketLength(
+                    in: bytes,
+                    offset: offset,
+                    upperBound: range.upperBound
+                ) else {
+                    return
+                }
+
+                offset += lengthFieldSize
+
+                guard subpacketLength > 0, offset + subpacketLength <= range.upperBound else {
+                    return
+                }
+
+                let type = bytes[offset] & 0x7F
+                let body = bytes[(offset + 1)..<(offset + subpacketLength)]
+
+                switch type {
+                case 16 where keyID == nil && body.count == 8:
+                    keyID = hex(body)
+                case 33 where fingerprint == nil:
+                    readIssuerFingerprint(body)
+                default:
+                    break
+                }
+
+                offset += subpacketLength
+            }
+        }
+
+        private mutating func readIssuerFingerprint(_ body: ArraySlice<UInt8>) {
+            guard let version = body.first else { return }
+            let fingerprintBytes = body.dropFirst()
+
+            switch (version, fingerprintBytes.count) {
+            case (4, 20):
+                fingerprint = hex(fingerprintBytes)
+                keyIDFromFingerprint = hex(fingerprintBytes.suffix(8))
+            case (5, 32), (6, 32):
+                fingerprint = hex(fingerprintBytes)
+                keyIDFromFingerprint = hex(fingerprintBytes.prefix(8))
+            default:
+                break
+            }
+        }
+
+        private func hex(_ bytes: ArraySlice<UInt8>) -> String {
+            bytes.map { String(format: "%02X", $0) }.joined()
+        }
+    }
+
+    private static func readScalar(_ bytes: [UInt8], at offset: Int, size: Int) -> Int? {
+        guard offset >= 0, offset + size <= bytes.count else {
+            return nil
+        }
+
+        return bytes[offset..<(offset + size)].reduce(0) { ($0 << 8) | Int($1) }
     }
 
     private static func readPacket(in bytes: [UInt8], offset: inout Int) -> (tag: UInt8, bodyRange: Range<Int>)? {
@@ -242,7 +299,7 @@ nonisolated internal enum OpenPGPPacketParser {
         }
     }
 
-    private static func readSubpacketLength(in bytes: [UInt8], offset: Int, upperBound: Int) -> (length: Int, headerLength: Int)? {
+    fileprivate static func readSubpacketLength(in bytes: [UInt8], offset: Int, upperBound: Int) -> (length: Int, headerLength: Int)? {
         guard offset < upperBound else {
             return nil
         }

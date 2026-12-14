@@ -18,7 +18,7 @@ require_tool() {
 
 skip_swift_tools="${MACPGP_PRE_PUSH_SKIP_SWIFT_TOOLS:-0}"
 skip_guardrails="${MACPGP_PRE_PUSH_SKIP_GUARDRAILS:-0}"
-run_tests="${MACPGP_PRE_PUSH_RUN_TESTS:-0}"
+run_tests="${MACPGP_PRE_PUSH_RUN_TESTS:-1}"
 
 if [[ "$skip_swift_tools" == "1" ]]; then
   info "Skipping SwiftLint/SwiftFormat because MACPGP_PRE_PUSH_SKIP_SWIFT_TOOLS=1"
@@ -51,7 +51,7 @@ fi
 if [[ "$run_tests" == "1" ]]; then
   run scripts/build.sh test
 else
-  info "Skipping unit tests by default. Set MACPGP_PRE_PUSH_RUN_TESTS=1 to run scripts/build.sh test."
+  info "Skipping unit tests because MACPGP_PRE_PUSH_RUN_TESTS=0"
 fi
 
 info "MacPGP pre-push checks passed."

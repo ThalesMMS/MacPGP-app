@@ -752,3 +752,12 @@
 "verification.marked_verified_format" = "已使用 %2$@ 将密钥“%1$@”标记为已验证。";
 "verification.signed_on_relative_format" = "于 %@";
 "verify.signed_on_format" = "签名于 %@";
+"error.keyring_not_loaded" = "无法加载密钥环，因此已阻止更改，以保护磁盘上存储的密钥。请先重新加载密钥环。";
+"keyring.load_failed_title" = "无法加载密钥环";
+"keyring.load_failed_message" = "此列表中可能缺少部分密钥，但它们仍在磁盘上。在密钥环成功加载之前，所有更改都将被阻止。";
+"keyring.load_failed_retry" = "重试";
+"success.key_up_to_date" = "密钥已与 %@ 保持最新";
+"error.integrity_protection_missing.description" = "此消息没有完整性保护，因此 MacPGP 拒绝解密。";
+"error.integrity_protection_missing.recovery" = "请让发件人使用当前的 OpenPGP 应用程序重新加密。";
+"error.integrity_protection_missing.reason" = "该消息在加密时未使用 MDC 或 AEAD 保护，因此可能在未被察觉的情况下遭到篡改。";
+"error.ambiguous_key_id.description" = "所选结果只有一个短密钥 ID，其他密钥也可能使用相同的 ID，因此未导入。";

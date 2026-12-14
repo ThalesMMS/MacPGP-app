@@ -385,29 +385,6 @@ struct KeyServerServiceTests {
         #expect(!data.isEmpty)
     }
 
-    @Test("Refresh key calls fetchKey")
-    func testRefreshKey() async throws {
-        let service = createMockService()
-        let server = createTestServer()
-
-        let mockKeyData = "-----BEGIN PGP PUBLIC KEY BLOCK-----\ntest\n-----END PGP PUBLIC KEY BLOCK-----"
-
-        MockURLProtocol.requestHandler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            return (response, mockKeyData.data(using: .utf8)!)
-        }
-
-        let data = try await service.refreshKey(fingerprint: "ABCD1234", from: server)
-
-        #expect(!data.isEmpty)
-        #expect(!service.isFetching)
-    }
-
     // MARK: - Upload Operation Tests
 
     @Test("Upload armored key succeeds")

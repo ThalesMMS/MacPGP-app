@@ -19,6 +19,7 @@ import RNPKit
 private final class FaultyKeyringPersistence: KeyringPersisting {
     var storedKeys: [Key]
     var failSave = false
+    var failLoad = false
     var failRemoveVerification = false
     var failRemoveTrust = false
     var importStash: [Key] = []
@@ -28,9 +29,17 @@ private final class FaultyKeyringPersistence: KeyringPersisting {
 
     let shouldSyncSharedContainer = false
 
-    init(keys: [Key] = []) { self.storedKeys = keys }
+    init(keys: [Key] = [], failLoad: Bool = false) {
+        self.storedKeys = keys
+        self.failLoad = failLoad
+    }
 
-    func loadKeys() throws -> [Key] { storedKeys }
+    func loadKeys() throws -> [Key] {
+        if failLoad {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return storedKeys
+    }
 
     func saveKeys(_ keys: [Key]) throws {
         if failSave {
@@ -312,6 +321,146 @@ struct KeyringTransactionMemoryTests {
             #expect(service.keys.contains { $0.fingerprint == key.fingerprint })
         }
     }
+
+    @Test("load failure: mutations are refused so the on-disk keyring is never overwritten (#168)")
+    func testLoadFailureBlocksMutations() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing], failLoad: true)
+        let service = KeyringService(persistence: persistence, autoSave: { true })
+
+        #expect(service.loadError != nil)
+        #expect(service.keys.isEmpty)
+
+        let key = makeKey()
+        persistence.importStash = [key]
+        #expect(throws: Error.self) { try service.addKey(key) }
+        #expect(throws: Error.self) { try service.importKey(from: Data([0x01])) }
+        #expect(throws: Error.self) { try service.saveKeys() }
+
+        // Nothing was committed over the keyring that is still on disk.
+        #expect(persistence.savedCount == 0)
+        #expect(persistence.storedKeys.map(\.fingerprint) == [existing.fingerprint])
+    }
+
+    @Test("load failure: the blocked error explains why the change was refused (#168)")
+    func testLoadFailureErrorIsTyped() throws {
+        let persistence = FaultyKeyringPersistence(failLoad: true)
+        let service = KeyringService(persistence: persistence, autoSave: { true })
+
+        do {
+            try service.addKey(makeKey())
+            Issue.record("addKey should have thrown")
+        } catch OperationError.persistenceError(let underlying) {
+            #expect(underlying as? KeyringTransactionError == .keyringNotLoaded)
+        }
+    }
+
+    @Test("load failure: a successful reload clears the block (#168)")
+    func testReloadAfterLoadFailureUnblocksMutations() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing], failLoad: true)
+        let service = KeyringService(persistence: persistence, autoSave: { true })
+        #expect(service.loadError != nil)
+
+        persistence.failLoad = false
+        service.loadKeys()
+        #expect(service.loadError == nil)
+
+        let key = makeKey()
+        try service.addKey(key)
+        #expect(Set(persistence.storedKeys.map(\.fingerprint)) == [existing.fingerprint, key.fingerprint])
+    }
+
+    // MARK: - Merging updated key material (#169)
+
+    private func revokedPublicCopy(of key: Key) throws -> Key {
+        let certificate = try key.exportRevocation(
+            hash: "SHA256",
+            reasonCode: "retired",
+            reason: "merge test",
+            passphraseForKey: { _ in "TestPassword123!" }
+        )
+        let revoked = try key.applyRevocation(certificate)
+        return Key(secretKey: nil, publicKey: revoked.publicKey)
+    }
+
+    @Test("importing an updated public copy merges the revocation and keeps the secret key (#169)")
+    func testImportMergesRevocationIntoExistingSecretKey() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        let service = KeyringService(persistence: persistence, autoSave: { true })
+        #expect(service.keys.first?.isRevoked == false)
+
+        try service.addKey(try revokedPublicCopy(of: existing))
+
+        let model = try #require(service.keys.first { $0.fingerprint == existing.fingerprint })
+        #expect(model.isRevoked)
+        #expect(model.isSecretKey)
+        #expect(service.keys.count == 1)
+    }
+
+    @Test("a merged revocation survives saving and reloading the keyring (#169)")
+    func testMergedRevocationSurvivesPersistenceRoundTrip() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacPGP-MergeRoundTrip-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let existing = makeKey()
+        let service = KeyringService(persistence: KeyringPersistence(directoryOverride: directory), autoSave: { true })
+        try service.addKey(existing)
+        try service.addKey(try revokedPublicCopy(of: existing))
+
+        let reloaded = KeyringService(persistence: KeyringPersistence(directoryOverride: directory), autoSave: { true })
+        let model = try #require(reloaded.keys.first { $0.fingerprint == existing.fingerprint })
+        #expect(model.isRevoked)
+        #expect(model.isSecretKey)
+    }
+
+    @Test("applyRefreshedKey only touches the requested key and reports a change (#169)")
+    func testApplyRefreshedKeyIgnoresOtherKeys() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        let service = KeyringService(persistence: persistence, autoSave: { true })
+        let model = try #require(service.keys.first)
+
+        let injected = makeKey()
+        persistence.importStash = [Key(secretKey: nil, publicKey: injected.publicKey), try revokedPublicCopy(of: existing)]
+
+        let changed = try service.applyRefreshedKey(model, from: Data([0x01]))
+
+        #expect(changed)
+        #expect(service.keys.map(\.fingerprint) == [existing.fingerprint])
+        #expect(service.keys.first?.isRevoked == true)
+    }
+
+    @Test("applyRefreshedKey reports no change and does not save when nothing is new (#169)")
+    func testApplyRefreshedKeyNoChange() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        let service = KeyringService(persistence: persistence, autoSave: { true })
+        let model = try #require(service.keys.first)
+
+        persistence.importStash = [Key(secretKey: nil, publicKey: existing.publicKey)]
+
+        let changed = try service.applyRefreshedKey(model, from: Data([0x01]))
+
+        #expect(!changed)
+        #expect(persistence.savedCount == 0)
+    }
+
+    @Test("applyRefreshedKey rejects data that does not contain the requested key (#169)")
+    func testApplyRefreshedKeyRequiresMatchingKey() throws {
+        let existing = makeKey()
+        let persistence = FaultyKeyringPersistence(keys: [existing])
+        let service = KeyringService(persistence: persistence, autoSave: { true })
+        let model = try #require(service.keys.first)
+
+        persistence.importStash = [makeKey()]
+
+        #expect(throws: Error.self) { try service.applyRefreshedKey(model, from: Data([0x01])) }
+        #expect(service.keys.map(\.fingerprint) == [existing.fingerprint])
+        #expect(persistence.savedCount == 0)
+    }
 }
 
 @Suite("Keyring transaction — persistence layer (#144)")
@@ -335,6 +484,32 @@ struct KeyringTransactionPersistenceTests {
         #expect(FileManager.default.fileExists(atPath: persistence.currentDirectory.appendingPathComponent("secring.gpg").path))
         // Legacy flat files are not used by a freshly published generation.
         #expect(!FileManager.default.fileExists(atPath: persistence.legacyPublicKeyringPath.path))
+    }
+
+    @Test("a truncated keyring fails the strict load and is never overwritten (#175)")
+    @MainActor
+    func testTruncatedKeyringIsReadOnly() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let persistence = KeyringPersistence(directoryOverride: dir)
+        let first = makeKey()
+        let second = makeKey()
+        try persistence.saveKeys([first, second])
+
+        // Cut the tail of the second key out of secring.gpg.
+        let secring = persistence.currentDirectory.appendingPathComponent("secring.gpg")
+        let truncated = try Data(contentsOf: secring).dropLast(40)
+        try Data(truncated).write(to: secring)
+
+        #expect(throws: Error.self) { _ = try persistence.loadKeys() }
+
+        let service = KeyringService(persistence: persistence, autoSave: { true })
+        #expect(service.loadError != nil)
+        // Readable keys are still shown, read-only.
+        #expect(service.keys.contains { $0.fingerprint == first.fingerprint })
+
+        #expect(throws: Error.self) { try service.addKey(makeKey()) }
+        #expect(try Data(contentsOf: secring) == Data(truncated))
     }
 
     @Test("legacy flat keyrings are read, then migrated to a generation on first save")
@@ -373,8 +548,13 @@ struct KeyringTransactionPersistenceTests {
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         #expect(FileManager.default.fileExists(atPath: staging.path))
 
-        // A new instance cleans leftover staging from an interrupted commit.
+        // Creating another instance must not touch it (issue #176): it could be
+        // the staging directory of a commit that is still in progress.
         _ = KeyringPersistence(directoryOverride: dir)
+        #expect(FileManager.default.fileExists(atPath: staging.path))
+
+        // The owner's explicit startup recovery discards it.
+        KeyringPersistence(directoryOverride: dir).recoverInterruptedCommit()
         #expect(!FileManager.default.fileExists(atPath: staging.path))
     }
 

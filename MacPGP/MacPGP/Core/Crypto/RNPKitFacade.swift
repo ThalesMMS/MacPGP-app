@@ -34,6 +34,8 @@ nonisolated struct KeyringDecryptionMaterial: @unchecked Sendable {
             throw CancellationError()
         } catch RNPError.invalidPassphrase {
             throw OperationError.invalidPassphrase
+        } catch RNPError.missingIntegrityProtection {
+            throw OperationError.integrityProtectionMissing
         } catch let error as OperationError {
             throw error
         } catch {
@@ -92,6 +94,8 @@ nonisolated struct KeyringDecryptionCandidates: @unchecked Sendable {
             throw CancellationError()
         } catch RNPError.invalidPassphrase {
             throw OperationError.invalidPassphrase
+        } catch RNPError.missingIntegrityProtection {
+            throw OperationError.integrityProtectionMissing
         } catch let error as OperationError {
             throw error
         } catch {
@@ -231,6 +235,10 @@ nonisolated struct KeyringVerificationMaterial: @unchecked Sendable {
 nonisolated enum RNPKeyMaterialOperations {
     static func readKeys(from data: Data) throws -> [Key] {
         try RNP.readKeys(from: data)
+    }
+
+    static func merge(_ existing: Key, with incoming: Key) throws -> Key {
+        try existing.merging(incoming)
     }
 
     static func extendExpiration(

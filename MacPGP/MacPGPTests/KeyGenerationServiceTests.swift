@@ -36,64 +36,21 @@ struct KeyGenerationServiceTests {
         #expect(hasTooShortIssue)
     }
 
-    @Test("Passphrase without uppercase is detected")
-    func testValidateNoUppercase() {
+    @Test("A common password with decorations is detected (#173)")
+    func testValidateCommonPassword() {
         let service = KeyGenerationService.shared
 
-        let issues = service.validatePassphrase("password123!")
-
-        let hasNoUppercaseIssue = issues.contains { if case .noUppercase = $0 { return true }; return false }
-        #expect(hasNoUppercaseIssue)
+        for passphrase in ["password123", "Passw0rd!", "P@ssw0rd2024", "qwerty123", "123password", "$unshine", "@dmin123", "$unshine99!"] {
+            let issues = service.validatePassphrase(passphrase)
+            #expect(issues.contains { if case .commonPassword = $0 { return true }; return false }, "\(passphrase)")
+        }
     }
 
-    @Test("Passphrase without lowercase is detected")
-    func testValidateNoLowercase() {
+    @Test("Composition is not required: a long lowercase passphrase has no issues (#173)")
+    func testValidateLongLowercasePassphrase() {
         let service = KeyGenerationService.shared
 
-        let issues = service.validatePassphrase("PASSWORD123!")
-
-        let hasNoLowercaseIssue = issues.contains { if case .noLowercase = $0 { return true }; return false }
-        #expect(hasNoLowercaseIssue)
-    }
-
-    @Test("Passphrase without digit is detected")
-    func testValidateNoDigit() {
-        let service = KeyGenerationService.shared
-
-        let issues = service.validatePassphrase("Password!")
-
-        let hasNoDigitIssue = issues.contains { if case .noDigit = $0 { return true }; return false }
-        #expect(hasNoDigitIssue)
-    }
-
-    @Test("Passphrase without special character is detected")
-    func testValidateNoSpecialCharacter() {
-        let service = KeyGenerationService.shared
-
-        let issues = service.validatePassphrase("Password123")
-
-        let hasNoSpecialCharIssue = issues.contains { if case .noSpecialCharacter = $0 { return true }; return false }
-        #expect(hasNoSpecialCharIssue)
-    }
-
-    @Test("Valid passphrase has no issues")
-    func testValidateValidPassphrase() {
-        let service = KeyGenerationService.shared
-
-        let issues = service.validatePassphrase("Password123!")
-
-        #expect(issues.isEmpty)
-    }
-
-    @Test("Passphrase with multiple missing requirements")
-    func testValidateMultipleIssues() {
-        let service = KeyGenerationService.shared
-
-        let issues = service.validatePassphrase("pass")
-
-        #expect(issues.count >= 3)
-        let hasTooShortIssue = issues.contains { if case .tooShort = $0 { return true }; return false }
-        #expect(hasTooShortIssue)
+        #expect(service.validatePassphrase("correct horse battery staple").isEmpty)
     }
 
     // MARK: - Passphrase Strength Tests
@@ -107,49 +64,31 @@ struct KeyGenerationServiceTests {
         #expect(strength == .none)
     }
 
-    @Test("Very weak passphrase is detected")
-    func testStrengthVeryWeakPassphrase() {
+    @Test("Short or common passphrases are very weak (#173)")
+    func testStrengthVeryWeakPassphrases() {
         let service = KeyGenerationService.shared
 
-        let strength = service.passphraseStrength("pass")
-
-        #expect(strength == .veryWeak)
+        for passphrase in ["pass", "password", "password1", "Passw0rd!", "12345678", "aaaaaaaaaaaaaaaa"] {
+            #expect(service.passphraseStrength(passphrase) == .veryWeak, "\(passphrase)")
+        }
     }
 
-    @Test("Weak passphrase is detected")
-    func testStrengthWeakPassphrase() {
+    @Test("Strength grows with length and the character pool in use (#173)")
+    func testStrengthGrowsWithLength() {
         let service = KeyGenerationService.shared
 
-        let strength = service.passphraseStrength("password")
-
-        #expect(strength == .weak)
+        #expect(service.passphraseStrength("qwertyui") == .weak)
+        #expect(service.passphraseStrength("Tr0ub4dor&3") == .good)
+        #expect(service.passphraseStrength("correct horse battery staple") == .strong)
     }
 
-    @Test("Fair passphrase is detected")
-    func testStrengthFairPassphrase() {
+    @Test("A long lowercase passphrase is accepted for key generation (#173)")
+    func testLongLowercasePassphraseMeetsGenerationMinimum() {
         let service = KeyGenerationService.shared
 
-        let strength = service.passphraseStrength("password1")
+        let strength = service.passphraseStrength("correct horse battery staple")
 
-        #expect(strength == .fair)
-    }
-
-    @Test("Good passphrase is detected")
-    func testStrengthGoodPassphrase() {
-        let service = KeyGenerationService.shared
-
-        let strength = service.passphraseStrength("Password1!")
-
-        #expect(strength == .good)
-    }
-
-    @Test("Strong passphrase is detected")
-    func testStrengthStrongPassphrase() {
-        let service = KeyGenerationService.shared
-
-        let strength = service.passphraseStrength("StrongPassword123!")
-
-        #expect(strength == .strong)
+        #expect(strength.rawValue >= PassphraseStrength.fair.rawValue)
     }
 
     @Test("PassphraseStrength enum has correct descriptions")
@@ -175,10 +114,7 @@ struct KeyGenerationServiceTests {
     @Test("PassphraseValidationIssue has correct descriptions")
     func testPassphraseValidationIssueDescriptions() {
         #expect(PassphraseValidationIssue.tooShort(minimum: 8).description == "Must be at least 8 characters")
-        #expect(PassphraseValidationIssue.noUppercase.description == "Should contain uppercase letters")
-        #expect(PassphraseValidationIssue.noLowercase.description == "Should contain lowercase letters")
-        #expect(PassphraseValidationIssue.noDigit.description == "Should contain numbers")
-        #expect(PassphraseValidationIssue.noSpecialCharacter.description == "Should contain special characters")
+        #expect(PassphraseValidationIssue.commonPassword.description == "Is a common password")
     }
 
     // MARK: - KeyGenerationParameters Tests

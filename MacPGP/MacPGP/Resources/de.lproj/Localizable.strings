@@ -753,3 +753,12 @@
 "verification.marked_verified_format" = "Der Schlüssel \"%1$@\" wurde mit %2$@ als verifiziert markiert.";
 "verification.signed_on_relative_format" = "am %@";
 "verify.signed_on_format" = "Signiert am %@";
+"error.keyring_not_loaded" = "Der Schlüsselbund konnte nicht geladen werden. Änderungen sind gesperrt, um die auf dem Datenträger gespeicherten Schlüssel zu schützen. Laden Sie den Schlüsselbund zuerst neu.";
+"keyring.load_failed_title" = "Schlüsselbund konnte nicht geladen werden";
+"keyring.load_failed_message" = "In dieser Liste fehlen möglicherweise Schlüssel, sie befinden sich aber weiterhin auf dem Datenträger. Änderungen sind gesperrt, bis der Schlüsselbund erfolgreich geladen wurde.";
+"keyring.load_failed_retry" = "Erneut versuchen";
+"success.key_up_to_date" = "Der Schlüssel ist bereits auf dem Stand von %@";
+"error.integrity_protection_missing.description" = "Diese Nachricht hat keinen Integritätsschutz, daher hat MacPGP die Entschlüsselung verweigert.";
+"error.integrity_protection_missing.recovery" = "Bitten Sie den Absender, die Nachricht mit einer aktuellen OpenPGP-Anwendung erneut zu verschlüsseln.";
+"error.integrity_protection_missing.reason" = "Die Nachricht wurde ohne MDC- oder AEAD-Schutz verschlüsselt und könnte daher unbemerkt verändert worden sein.";
+"error.ambiguous_key_id.description" = "Das ausgewählte Ergebnis hat nur eine kurze Schlüssel-ID, die auch andere Schlüssel haben können. Es wurde daher nicht importiert.";

@@ -104,6 +104,24 @@ struct PGPDecryptionTests {
         }
     }
 
+    @Test("empty plaintext round-trips through encryption and decryption (#179)")
+    func testEmptyPlaintextRoundTrip() throws {
+        let key = makeKey(email: "empty@test.local", passphrase: "empty-pass")
+        let encrypted = try RNP.encrypt(Data(), addSignature: false, using: [key])
+
+        #expect(!encrypted.isEmpty)
+        #expect(try PGPDecryption.decrypt(data: encrypted, using: key, passphrase: "empty-pass") == Data())
+    }
+
+    @Test("empty data can be signed and verified (#179)")
+    func testEmptyDataSignature() throws {
+        let key = makeKey(email: "empty-sign@test.local", passphrase: "empty-pass")
+        let signature = try RNP.sign(Data(), detached: true, using: [key], passphraseForKey: { _ in "empty-pass" })
+
+        let inspection = try RNP.inspect(Data(), withSignature: signature, using: [key])
+        #expect(inspection.signatures.first?.isValid == true)
+    }
+
     private func makeKey(email: String, passphrase: String) -> Key {
         let keyGen = KeyGenerator()
         keyGen.keyBitsLength = 2048

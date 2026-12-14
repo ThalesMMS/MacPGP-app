@@ -21,16 +21,37 @@ nonisolated struct KeyringMetadata: Codable {
 }
 
 /// Failures specific to the transactional keyring commit (issue #144).
-nonisolated enum KeyringTransactionError: Error, Equatable {
+nonisolated enum KeyringTransactionError: Error, Equatable, LocalizedError {
     /// The staged generation did not round-trip to the intended key set on
     /// read-back, so it was not published.
     case stagedValidationMismatch
+    /// The keyring failed to load, so mutations are refused: committing the
+    /// (empty) in-memory set would overwrite the keys still on disk (issue #168).
+    case keyringNotLoaded
+
+    var errorDescription: String? {
+        switch self {
+        case .stagedValidationMismatch:
+            return nil
+        case .keyringNotLoaded:
+            return NSLocalizedString(
+                "error.keyring_not_loaded",
+                comment: "Error shown when a keyring change is refused because the keyring failed to load"
+            )
+        }
+    }
 }
 
 nonisolated protocol KeyringPersisting {
     var shouldSyncSharedContainer: Bool { get }
 
     func loadKeys() throws -> [Key]
+    /// Best-effort read used only after `loadKeys()` failed, so the keys that are
+    /// still readable can be shown (read-only) while mutations stay blocked.
+    func loadKeysForRecovery() throws -> [Key]
+    /// Discards leftovers of a commit that was interrupted (crash, power loss).
+    /// Called once at startup by the keyring owner, never while it may commit.
+    func recoverInterruptedCommit()
     func saveKeys(_ keys: [Key]) throws
     func importKey(from url: URL) throws -> [Key]
     func importKey(from data: Data) throws -> [Key]
@@ -52,6 +73,11 @@ nonisolated protocol KeyringPersisting {
         notes: String?
     ) throws
     func removeTrustLevel(forFingerprint fingerprint: String) throws
+}
+
+extension KeyringPersisting {
+    nonisolated func loadKeysForRecovery() throws -> [Key] { [] }
+    nonisolated func recoverInterruptedCommit() {}
 }
 
 nonisolated final class KeyringPersistence: KeyringPersisting {
@@ -78,9 +104,14 @@ nonisolated final class KeyringPersistence: KeyringPersisting {
             return testDirectory
         }
 
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let keyringDir = appSupport.appendingPathComponent("MacPGP/Keyring", isDirectory: true)
-        return keyringDir
+        return Self.defaultKeyringDirectory
+    }
+
+    /// The production keyring location. Reading it has no side effects, unlike
+    /// creating a `KeyringPersistence` (issue #176).
+    static var defaultKeyringDirectory: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return appSupport.appendingPathComponent("MacPGP/Keyring", isDirectory: true)
     }
 
     /// Atomically-published keyring generation. `current/` holds the committed
@@ -142,13 +173,14 @@ nonisolated final class KeyringPersistence: KeyringPersisting {
         } catch {
             print("Failed to create keyring directory: \(error)")
         }
-        cleanupStaleStagingDirectories()
     }
 
     /// Removes any `.staging-*` directories left behind by an interrupted commit.
     /// A staged generation is never read (only `current/` is), so discarding it on
     /// startup recovers cleanly to the last committed generation (issue #144).
-    private func cleanupStaleStagingDirectories() {
+    /// This is not done in `init`: another instance created while the owner is
+    /// committing would delete the in-flight staging directory (issue #176).
+    func recoverInterruptedCommit() {
         guard let entries = try? fileManager.contentsOfDirectory(
             at: keyringDirectory,
             includingPropertiesForKeys: nil
@@ -158,17 +190,28 @@ nonisolated final class KeyringPersistence: KeyringPersisting {
         }
     }
 
+    /// Reads the keyring strictly: a packet librnp cannot parse fails the load
+    /// instead of being skipped, because a skipped key would be dropped for good
+    /// by the next save (issue #175).
     func loadKeys() throws -> [Key] {
+        try loadKeys(permissive: false)
+    }
+
+    func loadKeysForRecovery() throws -> [Key] {
+        try loadKeys(permissive: true)
+    }
+
+    private func loadKeys(permissive: Bool) throws -> [Key] {
         let publicKeys: [Key]
         if fileManager.fileExists(atPath: publicKeyringPath.path) {
-            publicKeys = try RNP.readKeys(fromPath: publicKeyringPath.path)
+            publicKeys = try RNP.readKeys(fromPath: publicKeyringPath.path, permissive: permissive)
         } else {
             publicKeys = []
         }
 
         let secretKeys: [Key]
         if fileManager.fileExists(atPath: secretKeyringPath.path) {
-            secretKeys = try RNP.readKeys(fromPath: secretKeyringPath.path)
+            secretKeys = try RNP.readKeys(fromPath: secretKeyringPath.path, permissive: permissive)
         } else {
             secretKeys = []
         }
@@ -279,9 +322,9 @@ nonisolated final class KeyringPersistence: KeyringPersisting {
     /// the generation is published rather than after.
     private func validateStagedGeneration(publicPath: URL, secretPath: URL, expected: [Key]) throws {
         let publicKeys = fileManager.fileExists(atPath: publicPath.path)
-            ? try RNP.readKeys(fromPath: publicPath.path) : []
+            ? try RNP.readKeys(fromPath: publicPath.path, permissive: false) : []
         let secretKeys = fileManager.fileExists(atPath: secretPath.path)
-            ? try RNP.readKeys(fromPath: secretPath.path) : []
+            ? try RNP.readKeys(fromPath: secretPath.path, permissive: false) : []
         let readBack = mergeKeys(publicKeys: publicKeys, secretKeys: secretKeys)
 
         let expectedFingerprints = Set(expected.map(\.fingerprint).filter { !$0.isEmpty })

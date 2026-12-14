@@ -37,6 +37,9 @@ nonisolated enum KeyServerError: LocalizedError {
     /// The key material returned by the server did not contain the full
     /// fingerprint of the search result the user selected.
     case fingerprintMismatch
+    /// The selected result only carried a key ID shorter than 64 bits, which
+    /// cannot identify a key safely.
+    case ambiguousKeyID
 
     var errorDescription: String? {
         switch self {
@@ -62,6 +65,8 @@ nonisolated enum KeyServerError: LocalizedError {
             return String(format: NSLocalizedString("error.insecure_upload.description", comment: "Error description when a key upload is blocked because the keyserver uses insecure transport"), host)
         case .fingerprintMismatch:
             return NSLocalizedString("error.fingerprint_mismatch.description", comment: "Error description when a fetched key does not match the selected search result's fingerprint")
+        case .ambiguousKeyID:
+            return NSLocalizedString("error.ambiguous_key_id.description", comment: "Error description when a keyserver result only has a short key ID")
         }
     }
 
@@ -88,6 +93,8 @@ nonisolated enum KeyServerError: LocalizedError {
         case .insecureUploadProhibited:
             return NSLocalizedString("error.insecure_upload.recovery", comment: "Recovery suggestion when a key upload is blocked because the keyserver uses insecure transport")
         case .fingerprintMismatch:
+            return NSLocalizedString("error.fingerprint_mismatch.recovery", comment: "Recovery suggestion when a fetched key does not match the selected search result")
+        case .ambiguousKeyID:
             return NSLocalizedString("error.fingerprint_mismatch.recovery", comment: "Recovery suggestion when a fetched key does not match the selected search result")
         }
     }

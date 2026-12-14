@@ -92,13 +92,13 @@ struct SettingsView: View {
                 HStack {
                     Text(String(localized: "settings.keyring_location", comment: "Label for keyring location"))
                     Spacer()
-                    Text(KeyringPersistence().keyringDirectory.path)
+                    Text(KeyringPersistence.defaultKeyringDirectory.path)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
 
                     Button {
-                        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: KeyringPersistence().keyringDirectory.path)
+                        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: KeyringPersistence.defaultKeyringDirectory.path)
                     } label: {
                         Image(systemName: "folder")
                     }

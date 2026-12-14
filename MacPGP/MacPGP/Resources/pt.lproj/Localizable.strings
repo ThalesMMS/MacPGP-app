@@ -753,3 +753,12 @@
 "verification.marked_verified_format" = "A chave \"%1$@\" foi marcada como verificada usando %2$@.";
 "verification.signed_on_relative_format" = "em %@";
 "verify.signed_on_format" = "Assinado em %@";
+"error.keyring_not_loaded" = "Não foi possível carregar o chaveiro, então as alterações estão bloqueadas para proteger as chaves gravadas no disco. Recarregue o chaveiro primeiro.";
+"keyring.load_failed_title" = "Não foi possível carregar o chaveiro";
+"keyring.load_failed_message" = "Algumas chaves podem não aparecer nesta lista, mas continuam no disco. As alterações ficam bloqueadas até o chaveiro carregar com sucesso.";
+"keyring.load_failed_retry" = "Tentar novamente";
+"success.key_up_to_date" = "A chave já está atualizada em relação a %@";
+"error.integrity_protection_missing.description" = "Esta mensagem não tem proteção de integridade, por isso o MacPGP se recusou a decifrá-la.";
+"error.integrity_protection_missing.recovery" = "Peça ao remetente que a cifre novamente com um aplicativo OpenPGP atual.";
+"error.integrity_protection_missing.reason" = "A mensagem foi cifrada sem proteção MDC ou AEAD, então pode ter sido alterada sem que isso fosse detectado.";
+"error.ambiguous_key_id.description" = "O resultado selecionado só tem um ID de chave curto, que outras chaves podem compartilhar, por isso não foi importado.";

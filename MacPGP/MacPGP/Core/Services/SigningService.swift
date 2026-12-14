@@ -274,9 +274,4 @@ internal final class SigningService {
     func verifyAsync(file: URL, signatureFile: URL?) async throws -> VerificationResult {
         try await verificationService.verifyAsync(file: file, signatureFile: signatureFile)
     }
-
-    // OpenPGPPacket parsing helpers were extracted into OpenPGPPacketParser.
-    nonisolated static func extractIssuerKeyID(from signatureData: Data) -> String? {
-        OpenPGPPacketParser.extractIssuerKeyID(from: signatureData)
-    }
 }

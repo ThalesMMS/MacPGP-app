@@ -752,3 +752,12 @@
 "verification.marked_verified_format" = "La clave \"%1$@\" se ha marcado como verificada usando %2$@.";
 "verification.signed_on_relative_format" = "el %@";
 "verify.signed_on_format" = "Firmado el %@";
+"error.keyring_not_loaded" = "No se pudo cargar el llavero, por lo que los cambios están bloqueados para proteger las claves guardadas en el disco. Vuelve a cargar el llavero primero.";
+"keyring.load_failed_title" = "No se pudo cargar el llavero";
+"keyring.load_failed_message" = "Puede que falten claves en esta lista, pero siguen en el disco. Los cambios están bloqueados hasta que el llavero se cargue correctamente.";
+"keyring.load_failed_retry" = "Reintentar";
+"success.key_up_to_date" = "La clave ya está actualizada con %@";
+"error.integrity_protection_missing.description" = "Este mensaje no tiene protección de integridad, por lo que MacPGP se negó a descifrarlo.";
+"error.integrity_protection_missing.recovery" = "Pide al remitente que lo vuelva a cifrar con una aplicación OpenPGP actual.";
+"error.integrity_protection_missing.reason" = "El mensaje se cifró sin protección MDC ni AEAD, por lo que pudo haberse modificado sin que se detectara.";
+"error.ambiguous_key_id.description" = "El resultado seleccionado solo tiene un ID de clave corto, que otras claves pueden compartir, por lo que no se importó.";

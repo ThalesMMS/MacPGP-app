@@ -45,7 +45,8 @@ private final class FakeSecItemClient: SecItemClient, @unchecked Sendable {
     }
 
     func update(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-        errSecSuccess
+        // Matches copyMatching: no item exists yet, so writes fall through to add.
+        errSecItemNotFound
     }
 
     func delete(_ query: CFDictionary) -> OSStatus {

@@ -74,16 +74,19 @@ nonisolated final class KeychainManager: Sendable {
         }
     }
 
+    /// Stores or replaces the passphrase for `keyID`. The existing item is updated
+    /// in place rather than deleted first, so a failed write never loses the
+    /// previously stored passphrase (issue #174).
     func storePassphrase(_ passphrase: String, forKeyID keyID: String) throws {
-        try deletePassphrase(forKeyID: keyID)
-
         try KeychainPassphraseBuffer.withUTF8Data(from: passphrase) { passphraseData in
-            var query = passphraseQuery(forKeyID: keyID)
-            query[kSecValueData as String] = passphraseData
-            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
-
-            let status = secItem.add(query as CFDictionary, nil)
+            let status = upsertPassphrase(
+                passphraseData,
+                query: passphraseQuery(forKeyID: keyID),
+                accessibility: Self.dataProtectionAccessibility
+            )
             if status == errSecSuccess {
+                // The Data Protection item supersedes any legacy login-keychain item.
+                try deletePassphrase(forKeyID: keyID, useDataProtectionKeychain: false)
                 return
             }
 
@@ -98,15 +101,35 @@ nonisolated final class KeychainManager: Sendable {
                 throw OperationError.keychainEntitlementMissing
             }
 
-            var legacyQuery = passphraseQuery(forKeyID: keyID, useDataProtectionKeychain: false)
-            legacyQuery[kSecValueData as String] = passphraseData
-            legacyQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
-
-            let legacyStatus = secItem.add(legacyQuery as CFDictionary, nil)
+            let legacyStatus = upsertPassphrase(
+                passphraseData,
+                query: passphraseQuery(forKeyID: keyID, useDataProtectionKeychain: false),
+                accessibility: kSecAttrAccessibleWhenUnlocked
+            )
             guard legacyStatus == errSecSuccess else {
                 throw OperationError.keychainError(underlying: keychainError(from: legacyStatus))
             }
         }
+    }
+
+    /// Passphrases unlock private keys, so Data Protection items never leave this
+    /// Mac through backups or migration (issue #174).
+    private static let dataProtectionAccessibility = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+
+    /// Updates the item matching `query`, or adds it when none exists.
+    private func upsertPassphrase(_ passphraseData: NSMutableData, query: [String: Any], accessibility: CFString) -> OSStatus {
+        let attributes: [String: Any] = [
+            kSecValueData as String: passphraseData,
+            kSecAttrAccessible as String: accessibility
+        ]
+        let updateStatus = secItem.update(query as CFDictionary, attributes as CFDictionary)
+        guard updateStatus == errSecItemNotFound else {
+            return updateStatus
+        }
+
+        var addQuery = query
+        addQuery.merge(attributes) { _, new in new }
+        return secItem.add(addQuery as CFDictionary, nil)
     }
 
     func retrievePassphrase(for key: PGPKeyModel) throws -> String? {
@@ -149,7 +172,7 @@ nonisolated final class KeychainManager: Sendable {
         try KeychainPassphraseBuffer.withUTF8Data(from: passphrase) { passphraseData in
             var query = passphraseQuery(forKeyID: keyID)
             query[kSecValueData as String] = passphraseData
-            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+            query[kSecAttrAccessible as String] = Self.dataProtectionAccessibility
             query[kSecAttrGeneric as String] = Self.migratedDataProtectionMarker
 
             let status = secItem.add(query as CFDictionary, nil)

@@ -170,6 +170,31 @@ struct SessionLockControllerTests {
         }
     }
 
+    @Test("screen lock notification locks the cache and posts macPGPDidLock (#170)")
+    func screenLockLocksCache() {
+        let cache = makeCache()
+        let distributed = NotificationCenter()
+        let lockCenter = NotificationCenter()
+        let posted = LockedBool(false)
+        let token = lockCenter.addObserver(forName: .macPGPDidLock, object: nil, queue: nil) { _ in posted.value = true }
+        defer { lockCenter.removeObserver(token) }
+
+        let controller = SessionLockController(
+            cache: cache,
+            workspaceNotificationCenter: NotificationCenter(),
+            appNotificationCenter: NotificationCenter(),
+            distributedNotificationCenter: distributed,
+            lockNotificationCenter: lockCenter
+        )
+
+        cache.store("secret", forKeyID: "ABCD")
+        withExtendedLifetime(controller) {
+            distributed.post(name: SessionLockController.screenLockedNotification, object: nil)
+            #expect(cache.passphrase(forKeyID: "ABCD") == nil)
+            #expect(posted.value)
+        }
+    }
+
     private final class LockedBool: @unchecked Sendable {
         private let lock = NSLock()
         private var storage: Bool

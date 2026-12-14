@@ -199,6 +199,56 @@ struct KeyServerTransportTests {
         }
     }
 
+    @Test("A 32-bit short key ID is refused before any request (#172)")
+    func testFetchValidatedKeyRejectsShortKeyID() async throws {
+        CapturingURLProtocol.configure(.init(statusCode: 200, body: Data()))
+        let service = makeService()
+        let server = KeyServerConfig(name: "Secure", hostname: "keys.example.com", protocol: .hkps)
+
+        do {
+            _ = try await service.fetchValidatedKey(matching: "ABCD1234", from: server)
+            Issue.record("Expected .ambiguousKeyID")
+        } catch let error as KeyServerError {
+            guard case .ambiguousKeyID = error else {
+                Issue.record("Expected .ambiguousKeyID, got \(error)")
+                return
+            }
+        }
+        #expect(CapturingURLProtocol.lastRequestURL == nil)
+    }
+
+    @Test("A 64-bit key ID matches the fetched key by suffix (#172)")
+    func testFetchValidatedKeyAcceptsLongKeyID() async throws {
+        let generator = KeyGenerator()
+        generator.keyBitsLength = 2048
+        let key = try generator.generate(for: "fetch-keyid@example.com", passphrase: "p")
+        let armored = try Armor.armored(try PublicKeyExport.export(key), as: .publicKey)
+
+        CapturingURLProtocol.configure(.init(statusCode: 200, body: Data(armored.utf8)))
+        let service = makeService()
+        let server = KeyServerConfig(name: "Secure", hostname: "keys.example.com", protocol: .hkps)
+
+        let data = try await service.fetchValidatedKey(matching: String(key.fingerprint.suffix(16)), from: server)
+        #expect(try RNP.readKeys(from: data).first?.fingerprint == key.fingerprint)
+    }
+
+    @Test("A full fingerprint must match exactly, not as a suffix (#172)")
+    func testFetchValidatedKeyFullFingerprintIsExact() async throws {
+        let generator = KeyGenerator()
+        generator.keyBitsLength = 2048
+        let key = try generator.generate(for: "fetch-exact@example.com", passphrase: "p")
+        let armored = try Armor.armored(try PublicKeyExport.export(key), as: .publicKey)
+
+        CapturingURLProtocol.configure(.init(statusCode: 200, body: Data(armored.utf8)))
+        let service = makeService()
+        let server = KeyServerConfig(name: "Secure", hostname: "keys.example.com", protocol: .hkps)
+
+        // A 48-hex value that ends with the real fingerprint is not that fingerprint.
+        await #expect(throws: KeyServerError.self) {
+            _ = try await service.fetchValidatedKey(matching: "00000000" + key.fingerprint, from: server)
+        }
+    }
+
     // MARK: - Timeout mapping
 
     @Test("A request timeout surfaces the typed .timeout error")

@@ -44,6 +44,10 @@ struct KeyringView: View {
         @Bindable var vm = viewModel
 
         VStack(spacing: 0) {
+            if keyringService.loadError != nil {
+                loadFailureBanner
+            }
+
             if keyringService.keys.isEmpty {
                 // No keys at all: show one empty state centered in the whole
                 // column. The Filter/Search/Sort toolbar is intentionally hidden
@@ -320,6 +324,33 @@ struct KeyringView: View {
         }
     }
 
+    /// Shown while the keyring failed to load (issue #168): the keys are still on
+    /// disk, and `KeyringService` refuses mutations until a reload succeeds.
+    private var loadFailureBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .font(.title2)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(localized: "keyring.load_failed_title", comment: "Title of the banner shown when the keyring failed to load"))
+                    .font(.headline)
+                Text(String(localized: "keyring.load_failed_message", comment: "Explains that changes are blocked until the keyring loads"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer()
+
+            Button(String(localized: "keyring.load_failed_retry", comment: "Button that retries loading the keyring")) {
+                keyringService.loadKeys()
+            }
+        }
+        .padding()
+        .background(Color.red.opacity(0.1))
+    }
+
     private func refreshKey(_ key: PGPKeyModel, viewModel: KeyringViewModel) {
         Task {
             isRefreshing = true
@@ -328,21 +359,26 @@ struct KeyringView: View {
             do {
                 let defaultServer = KeyServerConfig.defaultServer()
 
-                let keyData = try await keyServerService.refreshKey(fingerprint: key.fingerprint, from: defaultServer)
+                // Bind the response to this key's fingerprint so a keyserver cannot
+                // inject other keys, then merge it into the stored key (issue #169).
+                let keyData = try await keyServerService.fetchValidatedKey(matching: key.fingerprint, from: defaultServer)
 
-                // Import the refreshed key
-                _ = try await MainActor.run {
-                    try keyringService.importKey(from: keyData)
+                let changed = try await MainActor.run {
+                    try keyringService.applyRefreshedKey(key, from: keyData)
                 }
 
-                // Show success message
                 await MainActor.run {
-                    viewModel.presentSuccess("Key refreshed successfully from \(defaultServer.name)")
+                    let format = changed
+                        ? NSLocalizedString("success.key_refreshed", comment: "Key refresh merged new data from the keyserver")
+                        : NSLocalizedString("success.key_up_to_date", comment: "Key refresh found nothing new on the keyserver")
+                    viewModel.presentSuccess(String(format: format, defaultServer.name))
                 }
             } catch {
-                // Show error message
                 await MainActor.run {
-                    viewModel.presentError("Refresh failed: \(error.localizedDescription)")
+                    viewModel.presentError(String(
+                        format: NSLocalizedString("error.refresh_failed", comment: "Key refresh failed"),
+                        error.localizedDescription
+                    ))
                 }
             }
         }
