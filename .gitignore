@@ -61,3 +61,8 @@ MacPGP/.build/
 !/MacPGP/MacPGPTests/Resources/eddsa_testkey.asc
 !/MacPGP/MacPGPTests/Resources/no_mdc_message.asc
 !/MacPGP/MacPGPTests/Resources/no_mdc_testkey.asc
+/website
+/docs
+AGENTS.md
+RELEASING.md
+app-store-assets/screenshots/README.md
